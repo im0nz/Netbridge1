@@ -1,0 +1,80 @@
+name: Build and Release NetBridge
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-singlefile:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Fetch official Wintun, tun2socks & Dastkhat font
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "NetBridge/Assets/Native" | Out-Null
+          New-Item -ItemType Directory -Force -Path "NetBridge/Assets/Fonts" | Out-Null
+
+          # 1. Official Wintun 0.14.1 amd64 DLL
+          $wintunZip = "$env:TEMP\wintun.zip"
+          Invoke-WebRequest -Uri "https://www.wintun.net/builds/wintun-0.14.1.zip" -OutFile $wintunZip
+          Expand-Archive -Path $wintunZip -DestinationPath "$env:TEMP\wintun_extract" -Force
+          Copy-Item "$env:TEMP\wintun_extract\wintun\bin\amd64\wintun.dll" "NetBridge/Assets/Native/wintun.dll" -Force
+
+          # 2. Latest xjasonlyu/tun2socks Windows amd64 binary
+          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/xjasonlyu/tun2socks/releases/latest"
+          $asset = $release.assets | Where-Object { $_.name -like "*windows-amd64.zip" } | Select-Object -First 1
+          $tunZip = "$env:TEMP\tun2socks.zip"
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tunZip
+          Expand-Archive -Path $tunZip -DestinationPath "$env:TEMP\tun_extract" -Force
+          $tunExe = Get-ChildItem "$env:TEMP\tun_extract" -Filter "*.exe" -Recurse | Select-Object -First 1
+          Copy-Item $tunExe.FullName "NetBridge/Assets/Native/tun2socks.exe" -Force
+
+          # 3. Free open-source Dastkhat Persian/Latin UI font
+          $fontZip = "$env:TEMP\dastkhat.zip"
+          Invoke-WebRequest -Uri "https://github.com/dastyar-io/dastkhat-font/archive/refs/heads/main.zip" -OutFile $fontZip
+          Expand-Archive -Path $fontZip -DestinationPath "$env:TEMP\dastkhat_extract" -Force
+          Get-ChildItem "$env:TEMP\dastkhat_extract" -Filter "*.ttf" -Recurse |
+            Where-Object { $_.Name -match "Regular|Medium|Bold" } |
+            ForEach-Object { Copy-Item $_.FullName "NetBridge/Assets/Fonts/" -Force }
+
+      - name: Restore & Publish Portable Single-File EXE
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $ver = if ($tag -match '^v(\d+\.\d+\.\d+)') { $Matches[1] } else { "1.0.0" }
+          dotnet publish NetBridge/NetBridge.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:IncludeAllContentForSelfExtract=true `
+            -p:Version=$ver `
+            -o publish_out
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NetBridge-win-x64
+          path: publish_out/NetBridge.exe
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: publish_out/NetBridge.exe
+          generate_release_notes: true

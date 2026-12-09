@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationManifest>Properties\app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\NetBridge.ico</ApplicationIcon>
+    <AssemblyName>NetBridge</AssemblyName>
+    <RootNamespace>NetBridge</RootNamespace>
+    <Product>NetBridge</Product>
+    <Company>imonz (https://imonz.ir)</Company>
+    <Authors>imonz</Authors>
+    <Description>Portable Windows 10/11 VPN &amp; Proxy Hotspot/LAN Bridge by imonz</Description>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+
+    <!-- Portable Single-File Self-Contained Configuration -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PublishReadyToRun>false</PublishReadyToRun>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+    <PackageReference Include="System.Management" Version="9.0.2" />
+    <PackageReference Include="WPF-UI" Version="4.0.2" />
+  </ItemGroup>
+
+  <!-- App Icon, Fonts & Native binaries embedded for single-file extraction -->
+  <ItemGroup>
+    <Resource Include="Assets\NetBridge.ico" />
+    <Resource Include="Assets\Fonts\*.ttf" Condition="Exists('Assets\Fonts')" />
+    <EmbeddedResource Include="Assets\Native\wintun.dll" Condition="Exists('Assets\Native\wintun.dll')">
+      <LogicalName>NetBridge.Native.wintun.dll</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Assets\Native\tun2socks.exe" Condition="Exists('Assets\Native\tun2socks.exe')">
+      <LogicalName>NetBridge.Native.tun2socks.exe</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+</Project>

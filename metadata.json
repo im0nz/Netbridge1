@@ -1,0 +1,6 @@
+{
+  "name": "NetBridge by imonz",
+  "description": "Portable Windows 10/11 VPN & Proxy Hotspot/LAN Bridge (.NET 10 WPF + Interactive Source Studio)",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

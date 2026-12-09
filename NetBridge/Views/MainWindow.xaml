@@ -1,0 +1,591 @@
+<ui:FluentWindow x:Class="NetBridge.Views.MainWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 Title="NetBridge by imonz"
+                 Icon="pack://application:,,,/Assets/NetBridge.ico"
+                 Width="1020"
+                 Height="750"
+                 MinWidth="880"
+                 MinHeight="640"
+                 WindowStartupLocation="CenterScreen"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="Mica"
+                 FlowDirection="{Binding Loc.CurrentFlowDirection}"
+                 FontFamily="pack://application:,,,/Assets/Fonts/#Dastkhat, Dastkhat, Vazirmatn, Segoe UI, Tahoma"
+                 Background="{StaticResource ObsidianBgBrush}">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Custom Fluent TitleBar + Simple/Advanced Switch + Theme Accents + Language -->
+        <Border Grid.Row="0"
+                Background="{StaticResource ObsidianBgBrush}"
+                BorderBrush="{StaticResource CardBorderBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="20,10,12,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Brand Lockup -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="34" Height="34" CornerRadius="8" Background="{DynamicResource AccentDimBrush}" BorderBrush="{DynamicResource NeonGreenBrush}" BorderThickness="1" Margin="0,0,12,0">
+                        <ui:SymbolIcon Symbol="Wifi124" Foreground="{DynamicResource NeonGreenBrush}" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="NetBridge" FontSize="17" FontWeight="Bold" Foreground="#F0F6FC" />
+                            <Border Background="#1F2937" BorderBrush="#30363D" BorderThickness="1" CornerRadius="6" Padding="7,2" Margin="8,0,8,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Loc[AppSubtitle]}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource NeonGreenBrush}" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="{Binding AppVersionLabel}" FontSize="11" Foreground="{StaticResource MutedTextBrush}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Header Controls -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- Simple / Advanced Mode Segmented Switch -->
+                    <Border Background="{StaticResource CardSurfaceBrush}" BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="3" Margin="0,0,8,0">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:Button Content="{Binding Loc[ModeSimple]}"
+                                       Command="{Binding SetUiModeCommand}"
+                                       CommandParameter="Simple"
+                                       FontSize="11"
+                                       Padding="10,4">
+                                <ui:Button.Style>
+                                    <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                        <Setter Property="Appearance" Value="Transparent" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsSimpleMode}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource NeonGreenBrush}" />
+                                                <Setter Property="Foreground" Value="#0D1117" />
+                                                <Setter Property="FontWeight" Value="Bold" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ui:Button.Style>
+                            </ui:Button>
+                            <ui:Button Content="{Binding Loc[ModeAdvanced]}"
+                                       Command="{Binding SetUiModeCommand}"
+                                       CommandParameter="Advanced"
+                                       FontSize="11"
+                                       Padding="10,4">
+                                <ui:Button.Style>
+                                    <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                        <Setter Property="Appearance" Value="Transparent" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsAdvancedMode}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource NeonGreenBrush}" />
+                                                <Setter Property="Foreground" Value="#0D1117" />
+                                                <Setter Property="FontWeight" Value="Bold" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ui:Button.Style>
+                            </ui:Button>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Theme Accent Color Swatches -->
+                    <Border Background="{StaticResource CardSurfaceBrush}" BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="8,5" Margin="0,0,8,0" ToolTip="{Binding Loc[ThemeColor]}">
+                        <ItemsControl ItemsSource="{Binding ThemeAccents}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Command="{Binding DataContext.SelectThemeAccentCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}"
+                                            ToolTip="{Binding NameEn}"
+                                            Width="16" Height="16"
+                                            Margin="3,0"
+                                            Cursor="Hand"
+                                            BorderThickness="0"
+                                            Background="Transparent">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border Width="14" Height="14" CornerRadius="7" Background="{Binding HexColor}" BorderBrush="#F0F6FC" BorderThickness="1" />
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Border>
+
+                    <!-- Console Mode Toggle (Advanced Only) -->
+                    <Border Visibility="{Binding IsAdvancedMode, Converter={StaticResource BoolToVis}}"
+                            Background="{StaticResource CardSurfaceBrush}" BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10,5" Margin="0,0,8,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:SymbolIcon Symbol="Games24" FontSize="15" Foreground="#C9D1D9" Margin="0,0,6,0" />
+                            <TextBlock Text="{Binding Loc[ConsoleMode]}" FontSize="12" Foreground="#E6EDF3" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <ui:ToggleSwitch IsChecked="{Binding ConsoleModeEnabled}" IsEnabled="{Binding CanEditConfig}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Kill-Switch Toggle (Advanced Only) -->
+                    <Border Visibility="{Binding IsAdvancedMode, Converter={StaticResource BoolToVis}}"
+                            Background="{StaticResource CardSurfaceBrush}" BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10,5" Margin="0,0,8,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:SymbolIcon Symbol="ShieldCheckmark24" FontSize="15" Foreground="{DynamicResource NeonGreenBrush}" Margin="0,0,6,0" />
+                            <TextBlock Text="{Binding Loc[KillSwitch]}" FontSize="12" Foreground="#E6EDF3" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <ui:ToggleSwitch IsChecked="{Binding KillSwitchEnabled}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Bilingual FA / EN Toggle -->
+                    <ui:Button Command="{Binding ToggleLanguageCommand}"
+                               Content="{Binding Loc[LangToggle]}"
+                               Appearance="Secondary"
+                               FontWeight="Bold"
+                               FontSize="11"
+                               Margin="0,0,8,0"
+                               ToolTip="Switch Language (English / فارسی)" />
+
+                    <!-- GitHub Release Update Button -->
+                    <ui:Button Command="{Binding CheckOrApplyUpdateCommand}"
+                               Margin="0,0,8,0"
+                               Appearance="Secondary"
+                               ToolTip="Check or install updates from GitHub Releases">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Symbol="ArrowSync20" FontSize="14" Margin="0,0,6,0" />
+                            <TextBlock Text="{Binding Loc[Updates]}" FontSize="12" VerticalAlignment="Center" />
+                            <Border Visibility="{Binding IsUpdateAvailable, Converter={StaticResource BoolToVis}}"
+                                    Background="{DynamicResource NeonGreenBrush}"
+                                    CornerRadius="5"
+                                    Padding="6,1"
+                                    Margin="6,0,0,0">
+                                <TextBlock Text="{Binding UpdateBadgeText}" FontSize="10" FontWeight="Bold" Foreground="#0D1117" />
+                            </Border>
+                        </StackPanel>
+                    </ui:Button>
+
+                    <!-- Window Chrome Controls -->
+                    <ui:TitleBar ShowMaximize="False" ShowMinimize="True" ShowClose="True" VerticalAlignment="Center" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Dashboard Body (Adapts cleanly between Simple & Advanced Mode) -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="20,16">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Simple Mode Friendly Hint Banner -->
+                <Border Grid.Row="0"
+                        Visibility="{Binding IsSimpleMode, Converter={StaticResource BoolToVis}}"
+                        Background="{DynamicResource AccentDimBrush}"
+                        BorderBrush="{DynamicResource NeonGreenBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="14,10"
+                        Margin="0,0,0,14">
+                    <TextBlock Text="{Binding Loc[SimpleBannerHint]}"
+                               FontSize="12"
+                               Foreground="#F0F6FC"
+                               TextWrapping="Wrap" />
+                </Border>
+
+                <!-- Quick Presets & Guards Strip (Advanced Mode Only) -->
+                <Grid Grid.Row="0"
+                      Visibility="{Binding IsAdvancedMode, Converter={StaticResource BoolToVis}}"
+                      Margin="0,0,0,14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Loc[QuickPreset]}" FontSize="12" Foreground="{StaticResource MutedTextBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ComboBox ItemsSource="{Binding SavedPresets}"
+                                  SelectedItem="{Binding SelectedPreset}"
+                                  DisplayMemberPath="ProfileName"
+                                  IsEnabled="{Binding CanEditConfig}"
+                                  Width="230"
+                                  Margin="0,0,8,0" />
+                        <ui:Button Content="{Binding Loc[SavePreset]}"
+                                   Command="{Binding SaveCurrentAsPresetCommand}"
+                                   Appearance="Secondary"
+                                   Icon="{ui:SymbolIcon Save20}" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <CheckBox Content="{Binding Loc[Ipv6Guard]}"
+                                  IsChecked="{Binding Ipv6LeakGuardEnabled}"
+                                  IsEnabled="{Binding CanEditConfig}"
+                                  Foreground="#C9D1D9"
+                                  Margin="0,0,16,0"
+                                  VerticalAlignment="Center" />
+                        <CheckBox Content="{Binding Loc[StartWithWindows]}"
+                                  IsChecked="{Binding StartWithWindows}"
+                                  Foreground="#C9D1D9"
+                                  VerticalAlignment="Center" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- Two-Column Source & Destination Cards -->
+                <Grid Grid.Row="1" Margin="0,0,0,16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="16" />
+                        <ColumnDefinition Width="1.2*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- SOURCE CARD: Detected VPNs & Adapter-less Proxies -->
+                    <Border Grid.Column="0"
+                            Background="{StaticResource CardSurfaceBrush}"
+                            BorderBrush="{StaticResource CardBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            Padding="16">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <Grid Grid.Row="0" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Loc[SourceTitle]}" FontSize="15" FontWeight="SemiBold" Foreground="#F0F6FC" />
+                                    <TextBlock Text="{Binding Loc[SourceSubtitle]}" FontSize="11" Foreground="{StaticResource MutedTextBrush}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <ui:Button HorizontalAlignment="Right"
+                                           VerticalAlignment="Top"
+                                           Command="{Binding RefreshSourcesCommand}"
+                                           IsEnabled="{Binding CanEditConfig}"
+                                           Appearance="Secondary"
+                                           Content="{Binding Loc[Refresh]}"
+                                           Icon="{ui:SymbolIcon ArrowClockwise20}" />
+                            </Grid>
+
+                            <ListBox Grid.Row="1"
+                                     ItemsSource="{Binding DetectedSources}"
+                                     SelectedItem="{Binding SelectedSource}"
+                                     IsEnabled="{Binding CanEditConfig}"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     MinHeight="220"
+                                     MaxHeight="280">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="#0D1117"
+                                                BorderBrush="#30363D"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                Padding="10"
+                                                Margin="0,0,0,6">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <Grid Grid.Column="0" Width="34" Height="34" Margin="0,0,10,0" VerticalAlignment="Center">
+                                                    <Image Source="{Binding AppIcon}"
+                                                           Visibility="{Binding AppIcon, Converter={StaticResource NullToVis}}"
+                                                           Width="32" Height="32" />
+                                                    <Border Visibility="{Binding AppIcon, Converter={StaticResource InverseNullToVis}}"
+                                                            Background="#1F2937"
+                                                            CornerRadius="8"
+                                                            Width="32" Height="32">
+                                                        <ui:SymbolIcon Symbol="ShieldLock24" FontSize="16" Foreground="{DynamicResource NeonGreenBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    </Border>
+                                                </Grid>
+
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding FriendlyName}" FontSize="13" FontWeight="SemiBold" Foreground="#F0F6FC" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="{StaticResource MutedTextBrush}" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+
+                                                <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="8,0,0,0">
+                                                    <Border Visibility="{Binding IsVerified, Converter={StaticResource BoolToVis}}"
+                                                            Background="{DynamicResource AccentDimBrush}"
+                                                            BorderBrush="{DynamicResource NeonGreenBrush}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="6"
+                                                            Padding="7,3">
+                                                        <TextBlock Text="{Binding VerificationDetail}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource NeonGreenBrush}" />
+                                                    </Border>
+                                                    <Border Visibility="{Binding IsVerified, Converter={StaticResource InverseBoolToVis}}"
+                                                            Background="#2C1618"
+                                                            BorderBrush="{StaticResource DangerRedBrush}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="6"
+                                                            Padding="7,3">
+                                                        <TextBlock Text="{Binding VerificationDetail}" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource DangerRedBrush}" />
+                                                    </Border>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
+                    </Border>
+
+                    <!-- DESTINATION CARD -->
+                    <Border Grid.Column="2"
+                            Background="{StaticResource CardSurfaceBrush}"
+                            BorderBrush="{StaticResource CardBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            Padding="16">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Loc[DestTitle]}" FontSize="15" FontWeight="SemiBold" Foreground="#F0F6FC" />
+                                    <TextBlock Text="{Binding Loc[DestSubtitle]}" FontSize="11" Foreground="{StaticResource MutedTextBrush}" Margin="0,2,0,0" />
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                    <ui:Button Content="{Binding Loc[HotspotMode]}"
+                                               Command="{Binding SetShareModeCommand}"
+                                               CommandParameter="Hotspot"
+                                               IsEnabled="{Binding CanEditConfig}"
+                                               Margin="0,0,6,0"
+                                               Icon="{ui:SymbolIcon Wifi124}">
+                                        <ui:Button.Style>
+                                            <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                                <Setter Property="Appearance" Value="Secondary" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsHotspotMode}" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource NeonGreenBrush}" />
+                                                        <Setter Property="Foreground" Value="#0D1117" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </ui:Button.Style>
+                                    </ui:Button>
+                                    <ui:Button Content="{Binding Loc[LanMode]}"
+                                               Command="{Binding SetShareModeCommand}"
+                                               CommandParameter="LAN"
+                                               IsEnabled="{Binding CanEditConfig}"
+                                               Icon="{ui:SymbolIcon PlugConnected24}">
+                                        <ui:Button.Style>
+                                            <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                                <Setter Property="Appearance" Value="Secondary" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsLanMode}" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource NeonGreenBrush}" />
+                                                        <Setter Property="Foreground" Value="#0D1117" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </ui:Button.Style>
+                                    </ui:Button>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Hotspot Configuration + Live QR Code -->
+                            <Grid Visibility="{Binding IsHotspotMode, Converter={StaticResource BoolToVis}}" Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                                    <TextBlock Text="{Binding Loc[HotspotSsid]}" FontSize="11" Foreground="{StaticResource MutedTextBrush}" Margin="0,0,0,4" />
+                                    <ui:TextBox Text="{Binding HotspotSsid, UpdateSourceTrigger=PropertyChanged}"
+                                                IsEnabled="{Binding CanEditConfig}"
+                                                FlowDirection="LeftToRight"
+                                                PlaceholderText="NetBridge_5G"
+                                                Margin="0,0,0,10" />
+
+                                    <TextBlock Text="{Binding Loc[HotspotPass]}" FontSize="11" Foreground="{StaticResource MutedTextBrush}" Margin="0,0,0,4" />
+                                    <ui:TextBox Text="{Binding HotspotPassword, UpdateSourceTrigger=PropertyChanged}"
+                                                IsEnabled="{Binding CanEditConfig}"
+                                                FlowDirection="LeftToRight"
+                                                PlaceholderText="Password..."
+                                                Margin="0,0,0,10" />
+
+                                    <!-- Wi-Fi Band Selector (Advanced Mode Only) -->
+                                    <StackPanel Visibility="{Binding IsAdvancedMode, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="{Binding Loc[HotspotBandLabel]}" FontSize="11" Foreground="{StaticResource MutedTextBrush}" Margin="0,0,0,4" />
+                                        <ComboBox ItemsSource="{Binding HotspotBands}"
+                                                  SelectedItem="{Binding HotspotBand}"
+                                                  IsEnabled="{Binding CanEditConfig}" />
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <Border Grid.Column="1"
+                                        Background="#161B22"
+                                        BorderBrush="#30363D"
+                                        BorderThickness="1"
+                                        CornerRadius="10"
+                                        Padding="8"
+                                        VerticalAlignment="Center">
+                                    <StackPanel HorizontalAlignment="Center">
+                                        <Image Source="{Binding HotspotQrImage}" Width="104" Height="104" />
+                                        <TextBlock Text="{Binding Loc[ScanToConnect]}" FontSize="10" Foreground="{StaticResource MutedTextBrush}" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <!-- LAN Ethernet Selector -->
+                            <StackPanel Visibility="{Binding IsLanMode, Converter={StaticResource BoolToVis}}" Margin="0,0,0,12">
+                                <TextBlock Text="{Binding Loc[TargetEthernet]}" FontSize="11" Foreground="{StaticResource MutedTextBrush}" Margin="0,0,0,4" />
+                                <ComboBox ItemsSource="{Binding EthernetAdapters}"
+                                          SelectedItem="{Binding SelectedEthernetAdapter}"
+                                          IsEnabled="{Binding CanEditConfig}">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="0,0,8,0" />
+                                                <TextBlock Text="{Binding OperationalStatusText}" Foreground="#8B949E" FontSize="11" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <TextBlock Text="{Binding Loc[LanHint]}" FontSize="11" Foreground="{StaticResource MutedTextBrush}" Margin="0,6,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <!-- Smart DNS Selector (Advanced Mode Only) -->
+                            <StackPanel Visibility="{Binding IsAdvancedMode, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="{Binding Loc[SmartDns]}" FontSize="11" Foreground="{StaticResource MutedTextBrush}" Margin="0,0,0,4" />
+                                <ComboBox ItemsSource="{Binding DnsPresets}"
+                                          SelectedItem="{Binding SelectedDnsPreset}"
+                                          IsEnabled="{Binding CanEditConfig}">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="0,0,8,0" />
+                                                <TextBlock Text="{Binding PrimaryDns}" Foreground="{DynamicResource NeonGreenBrush}" FontSize="11" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+
+                                <Grid Visibility="{Binding IsCustomDnsSelected, Converter={StaticResource BoolToVis}}" Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:TextBox Grid.Column="0" Text="{Binding CustomPrimaryDns, UpdateSourceTrigger=PropertyChanged}" FlowDirection="LeftToRight" IsEnabled="{Binding CanEditConfig}" PlaceholderText="{Binding Loc[PrimaryDnsPlaceholder]}" />
+                                    <ui:TextBox Grid.Column="2" Text="{Binding CustomSecondaryDns, UpdateSourceTrigger=PropertyChanged}" FlowDirection="LeftToRight" IsEnabled="{Binding CanEditConfig}" PlaceholderText="{Binding Loc[SecondaryDnsPlaceholder]}" />
+                                </Grid>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- BIG PRIMARY ACTION BUTTON + LIVE STATUS -->
+                <Border Grid.Row="2" Margin="0,0,0,16">
+                    <StackPanel>
+                        <ui:Button Command="{Binding ToggleSharingCommand}"
+                                   HorizontalAlignment="Stretch"
+                                   Height="54"
+                                   FontSize="15"
+                                   FontWeight="Bold"
+                                   Content="{Binding PrimaryButtonText}"
+                                   CornerRadius="10">
+                            <ui:Button.Style>
+                                <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                    <Setter Property="Background" Value="{DynamicResource NeonGreenBrush}" />
+                                    <Setter Property="Foreground" Value="#0D1117" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding SharingState}" Value="Active">
+                                            <Setter Property="Background" Value="#21262D" />
+                                            <Setter Property="Foreground" Value="{DynamicResource NeonGreenBrush}" />
+                                            <Setter Property="BorderBrush" Value="{DynamicResource NeonGreenBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding SharingState}" Value="KillSwitchTripped">
+                                            <Setter Property="Background" Value="{StaticResource DangerRedBrush}" />
+                                            <Setter Property="Foreground" Value="#FFFFFF" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ui:Button.Style>
+                        </ui:Button>
+
+                        <TextBlock Text="{Binding StatusBannerText}"
+                                   FontSize="12"
+                                   Foreground="#C9D1D9"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,8,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <!-- LIVE CONNECTED CLIENTS & THROUGHPUT MONITOR (Advanced Mode Only) -->
+                <Border Grid.Row="3"
+                        Visibility="{Binding IsAdvancedMode, Converter={StaticResource BoolToVis}}"
+                        Background="{StaticResource CardSurfaceBrush}"
+                        BorderBrush="{StaticResource CardBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="12"
+                        Padding="16">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="0,0,0,10">
+                            <TextBlock Text="{Binding Loc[ConnectedDevices]}" FontSize="14" FontWeight="SemiBold" Foreground="#F0F6FC" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" FlowDirection="LeftToRight">
+                                <TextBlock Text="↓ " Foreground="{DynamicResource NeonGreenBrush}" FontWeight="Bold" FontSize="12" />
+                                <TextBlock Text="{Binding DownloadMbps, StringFormat={}{0:F2} Mbps}" Foreground="#E6EDF3" FontSize="12" Margin="0,0,14,0" />
+                                <TextBlock Text="↑ " Foreground="#58A6FF" FontWeight="Bold" FontSize="12" />
+                                <TextBlock Text="{Binding UploadMbps, StringFormat={}{0:F2} Mbps}" Foreground="#E6EDF3" FontSize="12" />
+                            </StackPanel>
+                        </Grid>
+
+                        <ListView Grid.Row="1"
+                                  ItemsSource="{Binding ConnectedClients}"
+                                  Background="Transparent"
+                                  BorderThickness="0"
+                                  MaxHeight="130">
+                            <ListView.View>
+                                <GridView>
+                                    <GridViewColumn Header="{Binding DataContext.Loc[ColDevice], RelativeSource={RelativeSource AncestorType=Window}}" Width="240" DisplayMemberBinding="{Binding HostName}" />
+                                    <GridViewColumn Header="{Binding DataContext.Loc[ColIp], RelativeSource={RelativeSource AncestorType=Window}}" Width="170" DisplayMemberBinding="{Binding IpAddress}" />
+                                    <GridViewColumn Header="{Binding DataContext.Loc[ColMac], RelativeSource={RelativeSource AncestorType=Window}}" Width="200" DisplayMemberBinding="{Binding MacAddress}" />
+                                    <GridViewColumn Header="{Binding DataContext.Loc[ColDown], RelativeSource={RelativeSource AncestorType=Window}}" Width="120" DisplayMemberBinding="{Binding DownloadMbps, StringFormat={}{0:F2}}" />
+                                    <GridViewColumn Header="{Binding DataContext.Loc[ColUp], RelativeSource={RelativeSource AncestorType=Window}}" Width="120" DisplayMemberBinding="{Binding UploadMbps, StringFormat={}{0:F2}}" />
+                                </GridView>
+                            </ListView.View>
+                        </ListView>
+                    </Grid>
+                </Border>
+            </Grid>
+        </ScrollViewer>
+
+        <!-- Footer Branding -->
+        <Border Grid.Row="2"
+                Background="{StaticResource ObsidianBgBrush}"
+                BorderBrush="{StaticResource CardBorderBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="20,8">
+            <Grid>
+                <TextBlock Text="{Binding Loc[FooterTech]}"
+                           FontSize="11"
+                           Foreground="{StaticResource MutedTextBrush}"
+                           VerticalAlignment="Center" />
+                <ui:Button HorizontalAlignment="Right"
+                           Appearance="Transparent"
+                           Command="{Binding OpenAuthorWebsiteCommand}"
+                           Content="{Binding Loc[FooterBrand]}"
+                           Foreground="{DynamicResource NeonGreenBrush}"
+                           FontSize="11"
+                           Padding="4,2" />
+            </Grid>
+        </Border>
+    </Grid>
+</ui:FluentWindow>
