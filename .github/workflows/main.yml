@@ -1,7 +1,15 @@
-name: Build Windows EXE
+name: Build and Release Windows EXE
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'شماره نسخه (مثلاً v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -15,16 +23,25 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Setup Node.js (for TypeScript UI)
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-      - name: Publish EXE
-        run: dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o ./output
+      - name: Find Project and Publish EXE
+        shell: pwsh
+        run: |
+          $proj = Get-ChildItem -Recurse -Filter *.csproj | Select-Object -First 1
+          if (-not $proj) {
+            Write-Error "فایل .csproj در مخزن پیدا نشد!"
+            exit 1
+          }
+          Write-Host "Building project: $($proj.FullName)"
+          dotnet publish $proj.FullName -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o ./output
 
-      - name: Upload EXE
-        uses: actions/upload-artifact@v4
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: Windows-App-EXE
-          path: ./output/*.exe
+          tag_name: ${{ github.event.inputs.version }}
+          name: Release ${{ github.event.inputs.version }}
+          files: ./output/*.exe
