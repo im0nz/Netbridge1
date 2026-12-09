@@ -1,7 +1,7 @@
 using System.IO;
 using System.Text.Json;
-using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
+using WpfFlowDirection = System.Windows.FlowDirection;
 
 namespace NetBridge.Services;
 
@@ -90,8 +90,8 @@ public sealed class LocalizationService : ObservableObject
 
     public bool IsPersian => string.Equals(_language, "fa", StringComparison.OrdinalIgnoreCase);
 
-    public FlowDirection CurrentFlowDirection =>
-        IsPersian ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+    public WpfFlowDirection CurrentFlowDirection =>
+        IsPersian ? WpfFlowDirection.RightToLeft : WpfFlowDirection.LeftToRight;
 
     public string this[string key]
     {
