@@ -5,7 +5,6 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
-using System.ServiceProcess;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using NetBridge.Models;
@@ -500,7 +499,7 @@ public sealed class HotspotAndIcsService
             await Task.Delay(300, ct);
         }
 
-        throw new TimeoutException("Microsoft Wi-Fi Direct Virtual Adapter did not come online after starting Hotspot.");
+        throw new System.TimeoutException("Microsoft Wi-Fi Direct Virtual Adapter did not come online after starting Hotspot.");
     }
 
     private static void EnableIcsSharing(string publicAdapterName, string privateAdapterName)
@@ -616,11 +615,12 @@ public sealed class HotspotAndIcsService
     {
         try
         {
-            using var sc = new ServiceController(serviceName);
-            if (sc.Status != ServiceControllerStatus.Running && sc.Status != ServiceControllerStatus.StartPending)
+            using var sc = new System.ServiceProcess.ServiceController(serviceName);
+            if (sc.Status != System.ServiceProcess.ServiceControllerStatus.Running
+                && sc.Status != System.ServiceProcess.ServiceControllerStatus.StartPending)
             {
                 sc.Start();
-                sc.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(4));
+                sc.WaitForStatus(System.ServiceProcess.ServiceControllerStatus.Running, TimeSpan.FromSeconds(4));
             }
         }
         catch
