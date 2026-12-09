@@ -61,15 +61,18 @@ export function BuildGuide() {
         <div className="rounded-xl border border-[#30363D] bg-[#161B22] p-6">
           <div className="flex items-center gap-2 text-sm font-semibold text-[#F0F6FC]">
             <Wrench className="h-4 w-4 text-[#00E676]" />
-            <span>Automated GitHub Releases CI</span>
+            <span>GitHub Actions Auto-Build (EXE)</span>
           </div>
           <p className="mt-3 text-xs leading-relaxed text-[#C9D1D9]">
-            Push this repository to <code className="font-mono text-[#E6EDF3]">github.com/imonz/NetBridge</code> and create a version tag. The included{' '}
-            <code className="font-mono text-[#00E676]">.github/workflows/release.yml</code> workflow automatically downloads official Wintun &amp; tun2socks x64 binaries, compiles the portable single-file{' '}
-            <code className="font-mono text-[#E6EDF3]">NetBridge.exe</code>, and publishes the GitHub Release for in-app auto-updating.
+            Extract the downloaded ZIP and push all root files (including{' '}
+            <code className="font-mono text-[#00E676]">.github/workflows/release.yml</code> and{' '}
+            <code className="font-mono text-[#E6EDF3]">NetBridge.sln</code>) to GitHub. Every push to{' '}
+            <code className="font-mono text-[#E6EDF3]">main</code> or manual <strong>Run workflow</strong> click in the{' '}
+            <strong>Actions</strong> tab fetches Wintun, tun2socks &amp; Dastkhat font and outputs{' '}
+            <code className="font-mono text-[#E6EDF3]">NetBridge.exe</code> under Artifacts.
           </p>
           <pre className="mt-3 overflow-x-auto rounded-lg border border-[#30363D] bg-[#0D1117] p-3 font-mono text-[11px] text-[#E6EDF3]">
-            {`git tag v1.0.0\ngit push origin v1.0.0`}
+            {`git push origin main          # Builds NetBridge-win-x64 Artifact\ngit tag v1.0.0 && git push origin v1.0.0  # Also creates GitHub Release`}
           </pre>
           <div className="mt-3 flex items-center gap-2 text-xs text-[#8B949E]">
             <ShieldCheck className="h-4 w-4 text-[#00E676]" />

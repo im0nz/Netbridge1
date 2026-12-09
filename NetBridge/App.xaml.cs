@@ -3,10 +3,11 @@ using Microsoft.Win32;
 using NetBridge.Services;
 using NetBridge.ViewModels;
 using NetBridge.Views;
+using WpfApp = System.Windows.Application;
 
 namespace NetBridge;
 
-public partial class App : Application
+public partial class App : WpfApp
 {
     private TunBridgeService? _tunBridge;
     private HotspotAndIcsService? _sharingService;

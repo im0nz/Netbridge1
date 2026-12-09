@@ -248,7 +248,8 @@ public sealed class HotspotAndIcsService
                     OriginalPrivateMtu = _currentState.OriginalPrivateMtu,
                     OriginalPublicMtu = _currentState.OriginalPublicMtu,
                     TunBridgeWasCreated = _currentState.TunBridgeWasCreated,
-                    KillSwitchFirewallApplied = true
+                    KillSwitchFirewallApplied = true,
+                    Ipv6LeakGuardApplied = _currentState.Ipv6LeakGuardApplied
                 };
                 SaveCleanupState(_currentState);
             }

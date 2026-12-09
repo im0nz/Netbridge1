@@ -1,11 +1,16 @@
-using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.IO;
 using System.Text.Json;
-using System.Windows;
 using Microsoft.Win32;
 using NetBridge.Models;
+using DrawingBitmap = System.Drawing.Bitmap;
+using DrawingColor = System.Drawing.Color;
+using DrawingGraphics = System.Drawing.Graphics;
+using DrawingIcon = System.Drawing.Icon;
+using DrawingPen = System.Drawing.Pen;
+using DrawingSolidBrush = System.Drawing.SolidBrush;
+using DrawingSmoothingMode = System.Drawing.Drawing2D.SmoothingMode;
 using Forms = System.Windows.Forms;
+using WpfApp = System.Windows.Application;
 
 namespace NetBridge.Services;
 
@@ -28,9 +33,9 @@ public sealed class ProfileAndTrayService : IDisposable
     }
 
     private Forms.NotifyIcon? _notifyIcon;
-    private Icon? _activeIcon;
-    private Icon? _idleIcon;
-    private Color _activeAccentColor = Color.FromArgb(0, 230, 118);
+    private DrawingIcon? _activeIcon;
+    private DrawingIcon? _idleIcon;
+    private DrawingColor _activeAccentColor = DrawingColor.FromArgb(0, 230, 118);
     private Forms.ToolStripMenuItem? _toggleShareMenuItem;
 
     public void InitializeTray(
@@ -38,16 +43,16 @@ public sealed class ProfileAndTrayService : IDisposable
         Action onToggleSharing,
         Action onExitApp)
     {
-        _activeIcon = CreateStatusIcon(Color.FromArgb(0, 230, 118));
-        _idleIcon = CreateStatusIcon(Color.FromArgb(248, 81, 73));
+        _activeIcon = CreateStatusIcon(_activeAccentColor);
+        _idleIcon = CreateStatusIcon(DrawingColor.FromArgb(248, 81, 73));
 
         var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Open NetBridge", null, (_, _) => Application.Current.Dispatcher.Invoke(onShowWindow));
+        menu.Items.Add("Open NetBridge", null, (_, _) => WpfApp.Current.Dispatcher.Invoke(onShowWindow));
 
-        _toggleShareMenuItem = new Forms.ToolStripMenuItem("Start Sharing", null, (_, _) => Application.Current.Dispatcher.Invoke(onToggleSharing));
+        _toggleShareMenuItem = new Forms.ToolStripMenuItem("Start Sharing", null, (_, _) => WpfApp.Current.Dispatcher.Invoke(onToggleSharing));
         menu.Items.Add(_toggleShareMenuItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("Exit Safely (Revert Network)", null, (_, _) => Application.Current.Dispatcher.Invoke(onExitApp));
+        menu.Items.Add("Exit Safely (Revert Network)", null, (_, _) => WpfApp.Current.Dispatcher.Invoke(onExitApp));
 
         _notifyIcon = new Forms.NotifyIcon
         {
@@ -57,12 +62,12 @@ public sealed class ProfileAndTrayService : IDisposable
             ContextMenuStrip = menu
         };
 
-        _notifyIcon.DoubleClick += (_, _) => Application.Current.Dispatcher.Invoke(onShowWindow);
+        _notifyIcon.DoubleClick += (_, _) => WpfApp.Current.Dispatcher.Invoke(onShowWindow);
     }
 
     public void UpdateTrayAccentColor(byte r, byte g, byte b)
     {
-        _activeAccentColor = Color.FromArgb(r, g, b);
+        _activeAccentColor = DrawingColor.FromArgb(r, g, b);
         var oldIcon = _activeIcon;
         _activeIcon = CreateStatusIcon(_activeAccentColor);
         oldIcon?.Dispose();
@@ -177,22 +182,22 @@ public sealed class ProfileAndTrayService : IDisposable
         }
     }
 
-    private static Icon CreateStatusIcon(Color accentColor)
+    private static DrawingIcon CreateStatusIcon(DrawingColor accentColor)
     {
-        using var bmp = new Bitmap(32, 32);
-        using var g = Graphics.FromImage(bmp);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.Clear(Color.Transparent);
+        using var bmp = new DrawingBitmap(32, 32);
+        using var g = DrawingGraphics.FromImage(bmp);
+        g.SmoothingMode = DrawingSmoothingMode.AntiAlias;
+        g.Clear(DrawingColor.Transparent);
 
-        using var bgBrush = new SolidBrush(Color.FromArgb(13, 17, 23));
-        using var borderPen = new Pen(accentColor, 2.5f);
+        using var bgBrush = new DrawingSolidBrush(DrawingColor.FromArgb(13, 17, 23));
+        using var borderPen = new DrawingPen(accentColor, 2.5f);
         g.FillEllipse(bgBrush, 2, 2, 28, 28);
         g.DrawEllipse(borderPen, 2, 2, 28, 28);
 
-        using var coreBrush = new SolidBrush(accentColor);
+        using var coreBrush = new DrawingSolidBrush(accentColor);
         g.FillEllipse(coreBrush, 10, 10, 12, 12);
 
-        return Icon.FromHandle(bmp.GetHicon());
+        return DrawingIcon.FromHandle(bmp.GetHicon());
     }
 
     public void Dispose()

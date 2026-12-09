@@ -13,7 +13,8 @@ import appXamlRaw from '../../NetBridge/App.xaml?raw';
 import appXamlCsRaw from '../../NetBridge/App.xaml.cs?raw';
 import mainWindowXamlRaw from '../../NetBridge/Views/MainWindow.xaml?raw';
 import mainWindowXamlCsRaw from '../../NetBridge/Views/MainWindow.xaml.cs?raw';
-import workflowRaw from '../../NetBridge/.github/workflows/release.yml?raw';
+import workflowRaw from '../../.github/workflows/release.yml?raw';
+import slnRaw from '../../NetBridge.sln?raw';
 import assetsReadmeRaw from '../../NetBridge/Assets/README-ASSETS.txt?raw';
 import readmeRaw from '../../NetBridge/README.md?raw';
 
@@ -26,6 +27,13 @@ export interface ProjectFileEntry {
 }
 
 export const NETBRIDGE_FILES: ProjectFileEntry[] = [
+  {
+    path: 'NetBridge.sln',
+    category: 'Project',
+    language: 'text',
+    summary: 'Visual Studio / dotnet CLI solution file at repository root.',
+    content: slnRaw,
+  },
   {
     path: 'NetBridge/NetBridge.csproj',
     category: 'Project',
@@ -51,7 +59,7 @@ export const NETBRIDGE_FILES: ProjectFileEntry[] = [
     path: 'NetBridge/Services/VpnDetectorService.cs',
     category: 'Services',
     language: 'csharp',
-    summary: 'Process & adapter scanner, Win32 PID-to-TCP listener port lookup, icon extraction, and real SOCKS5/HTTP connectivity verification.',
+    summary: 'Universal process & adapter scanner, Win32 PID-to-TCP listener port lookup, icon extraction, and TCP/UDP connectivity probing.',
     content: vpnDetectorRaw,
   },
   {
@@ -65,7 +73,7 @@ export const NETBRIDGE_FILES: ProjectFileEntry[] = [
     path: 'NetBridge/Services/HotspotAndIcsService.cs',
     category: 'Services',
     language: 'csharp',
-    summary: 'WinRT NetworkOperatorTetheringManager, COM HNetCfg.HNetShare ICS, Smart DNS, Console Mode UPnP/MTU, Kill-Switch, and Crash-Proof Cleanup.',
+    summary: 'WinRT NetworkOperatorTetheringManager, COM HNetCfg.HNetShare ICS, Smart DNS, Console Mode UPnP/MTU, IPv6 Leak Guard, Kill-Switch, and Crash-Proof Cleanup.',
     content: hotspotIcsRaw,
   },
   {
@@ -79,7 +87,7 @@ export const NETBRIDGE_FILES: ProjectFileEntry[] = [
     path: 'NetBridge/Services/ProfileAndTrayService.cs',
     category: 'Services',
     language: 'csharp',
-    summary: 'Dynamic green/red System Tray icon, Quick Preset JSON persistence, and Start with Windows registry integration.',
+    summary: 'Dynamic themed System Tray icon, Quick Preset JSON persistence, UI settings persistence, and Start with Windows registry integration.',
     content: profileTrayRaw,
   },
   {
@@ -93,14 +101,14 @@ export const NETBRIDGE_FILES: ProjectFileEntry[] = [
     path: 'NetBridge/ViewModels/MainViewModel.cs',
     category: 'UI & ViewModel',
     language: 'csharp',
-    summary: 'CommunityToolkit.Mvvm orchestration, QRCoder Wi-Fi payload generation, 1.5s Kill-Switch watchdog, and connected client telemetry.',
+    summary: 'CommunityToolkit.Mvvm orchestration, Simple/Advanced mode, live Theme Accent switching, QRCoder Wi-Fi payload generation, and Kill-Switch watchdog.',
     content: viewModelRaw,
   },
   {
     path: 'NetBridge/Views/MainWindow.xaml',
     category: 'UI & ViewModel',
     language: 'xml',
-    summary: 'WPF-UI Fluent Design single-screen dashboard with Obsidian/Neon Green palette, live QR code, Smart DNS, and Connected Devices grid.',
+    summary: 'WPF-UI Fluent Design dashboard with Simple/Advanced switch, 5 theme swatches, Dastkhat font, live QR code, Smart DNS, and Connected Devices grid.',
     content: mainWindowXamlRaw,
   },
   {
@@ -114,7 +122,7 @@ export const NETBRIDGE_FILES: ProjectFileEntry[] = [
     path: 'NetBridge/App.xaml',
     category: 'UI & ViewModel',
     language: 'xml',
-    summary: 'WPF-UI Dark theme dictionary, Obsidian & Neon Green palette resources, and value converters.',
+    summary: 'WPF-UI Dark theme dictionary, dynamic Obsidian & Accent brushes, and value converters.',
     content: appXamlRaw,
   },
   {
@@ -128,28 +136,28 @@ export const NETBRIDGE_FILES: ProjectFileEntry[] = [
     path: 'NetBridge/Converters/ValueConverters.cs',
     category: 'UI & ViewModel',
     language: 'csharp',
-    summary: 'XAML value converters for boolean, nullability, and ShareMode visibility bindings.',
+    summary: 'XAML value converters for boolean, nullability, and hex-to-brush theme bindings.',
     content: convertersRaw,
   },
   {
-    path: 'NetBridge/.github/workflows/release.yml',
+    path: '.github/workflows/release.yml',
     category: 'CI/CD & Docs',
     language: 'yaml',
-    summary: 'GitHub Actions workflow that fetches Wintun + tun2socks, publishes self-contained single-file NetBridge.exe, and creates a Release on tag push.',
+    summary: 'Root GitHub Actions workflow that fetches Wintun + tun2socks + Dastkhat font, publishes self-contained single-file NetBridge.exe, and uploads Artifact / Release.',
     content: workflowRaw,
   },
   {
     path: 'NetBridge/Assets/README-ASSETS.txt',
     category: 'CI/CD & Docs',
     language: 'text',
-    summary: 'Instructions for placing x64 wintun.dll and tun2socks.exe for local builds.',
+    summary: 'Instructions for custom NetBridge.ico, Dastkhat font, native binaries, and optional Defender exclusion.',
     content: assetsReadmeRaw,
   },
   {
-    path: 'NetBridge/README.md',
+    path: 'README.md',
     category: 'CI/CD & Docs',
     language: 'markdown',
-    summary: 'Repository overview and Windows 10/11 build instructions.',
+    summary: 'Repository overview and GitHub Actions / local Windows build instructions.',
     content: readmeRaw,
   },
 ];

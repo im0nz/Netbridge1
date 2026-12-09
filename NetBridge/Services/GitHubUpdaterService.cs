@@ -11,8 +11,14 @@ public sealed class GitHubUpdaterService
 {
     private const string LatestReleaseApiUrl = "https://api.github.com/repos/imonz/NetBridge/releases/latest";
 
-    public static Version CurrentVersion =>
-        Assembly.GetExecutingAssembly().GetName().Version ?? new Version(1, 0, 0);
+    public static Version CurrentVersion
+    {
+        get
+        {
+            var raw = Assembly.GetExecutingAssembly().GetName().Version ?? new Version(1, 0, 0);
+            return new Version(raw.Major, raw.Minor, Math.Max(0, raw.Build));
+        }
+    }
 
     public async Task<GitHubReleaseInfo?> CheckForUpdateAsync(CancellationToken ct = default)
     {
@@ -32,11 +38,12 @@ public sealed class GitHubUpdaterService
 
         var tagName = root.GetProperty("tag_name").GetString() ?? "v1.0.0";
         var normalized = tagName.TrimStart('v', 'V').Split('-')[0];
-        if (!Version.TryParse(normalized, out var remoteVersion))
+        if (!Version.TryParse(normalized, out var parsedRemote))
         {
             return null;
         }
 
+        var remoteVersion = new Version(parsedRemote.Major, parsedRemote.Minor, Math.Max(0, parsedRemote.Build));
         if (remoteVersion <= CurrentVersion)
         {
             return null;

@@ -1,6 +1,11 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Data;
+using System.Windows.Media;
+using WpfBrush = System.Windows.Media.Brush;
+using WpfBrushes = System.Windows.Media.Brushes;
+using WpfColor = System.Windows.Media.Color;
+using WpfColorConverter = System.Windows.Media.ColorConverter;
 
 namespace NetBridge.Converters;
 
@@ -34,20 +39,27 @@ public sealed class NullToVisibilityConverter : IValueConverter
         => throw new NotSupportedException();
 }
 
-public sealed class EnumEqualsConverter : IValueConverter
+public sealed class HexToBrushConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
-        if (value is null || parameter is null) return false;
-        return string.Equals(value.ToString(), parameter.ToString(), StringComparison.OrdinalIgnoreCase);
+        if (value is string hex && !string.IsNullOrWhiteSpace(hex))
+        {
+            try
+            {
+                var color = (WpfColor)WpfColorConverter.ConvertFromString(hex);
+                var brush = new SolidColorBrush(color);
+                brush.Freeze();
+                return brush;
+            }
+            catch
+            {
+                return WpfBrushes.Transparent;
+            }
+        }
+        return WpfBrushes.Transparent;
     }
 
-    public object ConvertBack(object value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        if (value is bool b && b && parameter is not null)
-        {
-            return Enum.Parse(targetType, parameter.ToString()!);
-        }
-        return Binding.DoNothing;
-    }
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => throw new NotSupportedException();
 }

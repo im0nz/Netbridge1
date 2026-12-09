@@ -600,14 +600,14 @@ public sealed class VpnDetectorService
     {
         try
         {
-            using var icon = Icon.ExtractAssociatedIcon(exePath);
+            using var icon = System.Drawing.Icon.ExtractAssociatedIcon(exePath);
             if (icon is null)
             {
                 return null;
             }
 
             ImageSource? source = null;
-            Application.Current?.Dispatcher.Invoke(() =>
+            System.Windows.Application.Current?.Dispatcher.Invoke(() =>
             {
                 var bmp = Imaging.CreateBitmapSourceFromHIcon(
                     icon.Handle,

@@ -9,6 +9,10 @@ using CommunityToolkit.Mvvm.Input;
 using NetBridge.Models;
 using NetBridge.Services;
 using QRCoder;
+using WpfApp = System.Windows.Application;
+using WpfColor = System.Windows.Media.Color;
+using WpfColorConverter = System.Windows.Media.ColorConverter;
+using WpfSolidColorBrush = System.Windows.Media.SolidColorBrush;
 
 namespace NetBridge.ViewModels;
 
@@ -124,14 +128,14 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void ApplyThemeAccent(ThemeAccentOption accent, bool persist)
     {
-        if (Application.Current is not null)
+        if (WpfApp.Current is not null)
         {
-            var mainColor = (Color)ColorConverter.ConvertFromString(accent.HexColor);
-            var dimColor = (Color)ColorConverter.ConvertFromString(accent.DimBackgroundHex);
-            Application.Current.Resources["NeonGreenColor"] = mainColor;
-            Application.Current.Resources["AccentDimColor"] = dimColor;
-            Application.Current.Resources["NeonGreenBrush"] = new SolidColorBrush(mainColor);
-            Application.Current.Resources["AccentDimBrush"] = new SolidColorBrush(dimColor);
+            var mainColor = (WpfColor)WpfColorConverter.ConvertFromString(accent.HexColor);
+            var dimColor = (WpfColor)WpfColorConverter.ConvertFromString(accent.DimBackgroundHex);
+            WpfApp.Current.Resources["NeonGreenColor"] = mainColor;
+            WpfApp.Current.Resources["AccentDimColor"] = dimColor;
+            WpfApp.Current.Resources["NeonGreenBrush"] = new WpfSolidColorBrush(mainColor);
+            WpfApp.Current.Resources["AccentDimBrush"] = new WpfSolidColorBrush(dimColor);
         }
 
         _profileTrayService.UpdateTrayAccentColor(accent.R, accent.G, accent.B);
@@ -449,7 +453,7 @@ public sealed partial class MainViewModel : ObservableObject
             await _updaterService.DownloadAndApplyUpdateAsync(_availableRelease, progress);
 
             await StopSharingInternalAsync();
-            Application.Current.Shutdown();
+            WpfApp.Current.Shutdown();
         }
         catch (Exception ex)
         {
@@ -508,7 +512,7 @@ public sealed partial class MainViewModel : ObservableObject
                     {
                         killSwitchTripped = true;
                         await _sharingService.SetKillSwitchBlockAsync(true);
-                        Application.Current.Dispatcher.Invoke(() =>
+                        WpfApp.Current.Dispatcher.Invoke(() =>
                         {
                             SharingState = SharingState.KillSwitchTripped;
                             StatusBannerText = $"KILL-SWITCH ENGAGED: {activeSource.FriendlyName} dropped. Real IP blocked!";
@@ -518,7 +522,7 @@ public sealed partial class MainViewModel : ObservableObject
                     {
                         killSwitchTripped = false;
                         await _sharingService.SetKillSwitchBlockAsync(false);
-                        Application.Current.Dispatcher.Invoke(() =>
+                        WpfApp.Current.Dispatcher.Invoke(() =>
                         {
                             SharingState = SharingState.Active;
                             StatusBannerText = $"{activeSource.FriendlyName} reconnected — sharing automatically resumed.";
@@ -528,7 +532,7 @@ public sealed partial class MainViewModel : ObservableObject
 
                 // 2. Refresh Connected Clients & Live Bandwidth
                 var clients = _sharingService.GetConnectedClientsAndSpeed(out var downMbps, out var upMbps);
-                Application.Current.Dispatcher.Invoke(() =>
+                WpfApp.Current.Dispatcher.Invoke(() =>
                 {
                     DownloadMbps = downMbps;
                     UploadMbps = upMbps;
