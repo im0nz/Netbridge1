@@ -1,13 +1,10 @@
 name: Build and Release Windows EXE
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
-      tag:
-        description: 'Tag name (e.g. v1.0.0)'
+      version:
+        description: 'شماره نسخه (مثلاً v1.0.0)'
         required: true
         default: 'v1.0.0'
 
@@ -15,9 +12,8 @@ permissions:
   contents: write
 
 jobs:
-  build-release:
+  build:
     runs-on: windows-latest
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
@@ -27,29 +23,39 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Publish single-file EXE
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Find Project and Publish EXE
         shell: pwsh
         run: |
-          $proj = Get-ChildItem -Recurse -Filter "*.csproj" | Select-Object -First 1
+          $proj = Get-ChildItem -Recurse -Filter *.csproj | Select-Object -First 1
           if (-not $proj) {
-            throw "No .csproj file found in repository."
+            Write-Error "فایل .csproj در مخزن پیدا نشد!"
+            exit 1
           }
 
-          $rawTag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
-          $ver = $rawTag.TrimStart('v')
-          if ([string]::IsNullOrWhiteSpace($ver)) { $ver = "1.0.0" }
+          $cleanVer = "${{ inputs.version }}".TrimStart('v')
+          if ([string]::IsNullOrWhiteSpace($cleanVer)) { $cleanVer = "1.0.0" }
 
-          dotnet publish $proj.FullName `
-            -c Release `
-            -r win-x64 `
-            --self-contained true `
-            -p:PublishSingleFile=true `
-            -p:Version=$ver `
-            -o publish_out
+          Write-Host "Building project: $($proj.FullName) with version $cleanVer"
+          dotnet publish $proj.FullName -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:Version=$cleanVer -o ./output
 
-      - name: Create GitHub Release and upload EXE
+          $exes = Get-ChildItem -Path ./output -Filter *.exe -Recurse -ErrorAction SilentlyContinue
+          if (-not $exes) {
+            Write-Error "هیچ فایل .exe ساخته نشد!"
+            exit 1
+          }
+
+          New-Item -ItemType Directory -Force -Path ./release_assets | Out-Null
+          $exes | ForEach-Object { Copy-Item $_.FullName ./release_assets -Force }
+
+      - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-          files: publish_out/*.exe
+          tag_name: ${{ inputs.version }}
+          name: Release ${{ inputs.version }}
+          files: ./release_assets/*.exe
           generate_release_notes: true
