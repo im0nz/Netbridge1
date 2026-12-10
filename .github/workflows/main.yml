@@ -16,17 +16,17 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '8.0.x'
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Find Project and Publish EXE
         shell: pwsh
@@ -39,9 +39,16 @@ jobs:
           Write-Host "Building project: $($proj.FullName)"
           dotnet publish $proj.FullName -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o ./output
 
+          $exes = Get-ChildItem -Path ./output -Filter *.exe -ErrorAction SilentlyContinue
+          if (-not $exes) {
+            Write-Error "هیچ فایل .exe در پوشه ./output ساخته نشد!"
+            exit 1
+          }
+
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ github.event.inputs.version }}
-          name: Release ${{ github.event.inputs.version }}
+          tag_name: ${{ inputs.version }}
+          name: Release ${{ inputs.version }}
           files: ./output/*.exe
+          generate_release_notes: true
