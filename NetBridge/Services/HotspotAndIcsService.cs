@@ -206,7 +206,26 @@ public sealed class HotspotAndIcsService
             ct);
 
         privateAdapterName = icsResult.PrivateAdapterName;
-        _currentState.PrivateAdapterName = privateAdapterName;
+        if (!string.Equals(_currentState.PrivateAdapterName, privateAdapterName, StringComparison.OrdinalIgnoreCase))
+        {
+            _currentState = new ActiveCleanupState
+            {
+                StartedUtc = _currentState.StartedUtc,
+                PublicAdapterName = _currentState.PublicAdapterName,
+                PrivateAdapterName = privateAdapterName,
+                OriginalPrivateDnsPrimary = _currentState.OriginalPrivateDnsPrimary,
+                OriginalPrivateDnsSecondary = _currentState.OriginalPrivateDnsSecondary,
+                PrivateDnsWasDhcp = _currentState.PrivateDnsWasDhcp,
+                OriginalPublicDnsPrimary = _currentState.OriginalPublicDnsPrimary,
+                OriginalPublicDnsSecondary = _currentState.OriginalPublicDnsSecondary,
+                PublicDnsWasDhcp = _currentState.PublicDnsWasDhcp,
+                OriginalPrivateMtu = _currentState.OriginalPrivateMtu,
+                OriginalPublicMtu = _currentState.OriginalPublicMtu,
+                TunBridgeWasCreated = _currentState.TunBridgeWasCreated,
+                KillSwitchFirewallApplied = _currentState.KillSwitchFirewallApplied,
+                Ipv6LeakGuardApplied = _currentState.Ipv6LeakGuardApplied
+            };
+        }
         _lastPrivateAdapterName = privateAdapterName;
         SaveCleanupState(_currentState);
 
@@ -349,7 +368,8 @@ public sealed class HotspotAndIcsService
             {
                 var pubId = FindAdapterIdByName(_currentState.PublicAdapterName);
                 var privId = FindAdapterIdByName(_currentState.PrivateAdapterName);
-                await EnableIcsSharingWithRetryAsync(_currentState.PublicAdapterName, pubId, _currentState.PrivateAdapterName, privId, CancellationToken.None);
+                var resumeMode = _tetheringManager is not null ? ShareMode.Hotspot : ShareMode.LanEthernet;
+                await EnableIcsSharingWithRetryAsync(_currentState.PublicAdapterName, pubId, _currentState.PrivateAdapterName, privId, resumeMode, null, CancellationToken.None);
             }
         }
     }
