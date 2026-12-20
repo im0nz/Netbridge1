@@ -1,61 +1,138 @@
-name: Build and Release Windows EXE
+name: Build and Release NetBridge
 
 on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       version:
-        description: 'شماره نسخه (مثلاً v1.0.0)'
-        required: true
-        default: 'v1.0.0'
+        description: 'Release version tag (e.g. v1.0.1)'
+        required: false
+        default: 'v1.0.1'
 
 permissions:
   contents: write
 
 jobs:
-  build:
+  build-windows-singlefile:
     runs-on: windows-latest
+
     steps:
-      - name: Checkout code
+      - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Setup .NET
+      - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: '22'
-
-      - name: Find Project and Publish EXE
+      - name: Locate NetBridge project & fetch native binaries + Dastkhat font
+        id: prep
         shell: pwsh
         run: |
-          $proj = Get-ChildItem -Recurse -Filter *.csproj | Select-Object -First 1
-          if (-not $proj) {
-            Write-Error "فایل .csproj در مخزن پیدا نشد!"
-            exit 1
+          $projDir = if (Test-Path "NetBridge/NetBridge.csproj") { "NetBridge" }
+                     elseif (Test-Path "NetBridge.csproj") { "." }
+                     else { throw "Could not find NetBridge.csproj in repository root or NetBridge/ subfolder." }
+
+          $projFile = Join-Path $projDir "NetBridge.csproj"
+          [xml]$csproj = Get-Content $projFile
+          $csprojVer = ($csproj.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1)
+          if (-not $csprojVer) { $csprojVer = "1.0.1" }
+
+          $rawInput = "${{ inputs.version }}"
+          $tagRef = "${{ github.ref_name }}"
+          if ($tagRef -match '^v(\d+\.\d+\.\d+)$') {
+            $ver = $Matches[1]
+            $releaseTag = $tagRef
+          } elseif ($rawInput -match '^v?(\d+\.\d+\.\d+)$') {
+            $ver = $Matches[1]
+            $releaseTag = "v$ver"
+          } else {
+            $ver = $csprojVer
+            $releaseTag = "v$ver"
           }
 
-          $cleanVer = "${{ inputs.version }}".TrimStart('v')
-          if ([string]::IsNullOrWhiteSpace($cleanVer)) { $cleanVer = "1.0.0" }
+          echo "proj_dir=$projDir" >> $env:GITHUB_OUTPUT
+          echo "version=$ver" >> $env:GITHUB_OUTPUT
+          echo "release_tag=$releaseTag" >> $env:GITHUB_OUTPUT
 
-          Write-Host "Building project: $($proj.FullName) with version $cleanVer"
-          dotnet publish $proj.FullName -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:Version=$cleanVer -o ./output
+          $nativeDir = Join-Path $projDir "Assets/Native"
+          $fontsDir  = Join-Path $projDir "Assets/Fonts"
+          New-Item -ItemType Directory -Force -Path $nativeDir | Out-Null
+          New-Item -ItemType Directory -Force -Path $fontsDir | Out-Null
 
-          $exes = Get-ChildItem -Path ./output -Filter *.exe -Recurse -ErrorAction SilentlyContinue
-          if (-not $exes) {
-            Write-Error "هیچ فایل .exe ساخته نشد!"
-            exit 1
+          # 1. Official Wintun 0.14.1 amd64 DLL
+          $wintunZip = "$env:TEMP\wintun.zip"
+          Invoke-WebRequest -Uri "https://www.wintun.net/builds/wintun-0.14.1.zip" -OutFile $wintunZip
+          Expand-Archive -Path $wintunZip -DestinationPath "$env:TEMP\wintun_extract" -Force
+          Copy-Item "$env:TEMP\wintun_extract\wintun\bin\amd64\wintun.dll" (Join-Path $nativeDir "wintun.dll") -Force
+
+          # 2. Latest xjasonlyu/tun2socks Windows amd64 binary
+          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/xjasonlyu/tun2socks/releases/latest"
+          $asset = $release.assets | Where-Object { $_.name -like "*windows-amd64.zip" } | Select-Object -First 1
+          if (-not $asset) { throw "Failed to locate tun2socks windows-amd64 release asset." }
+          $tunZip = "$env:TEMP\tun2socks.zip"
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tunZip
+          Expand-Archive -Path $tunZip -DestinationPath "$env:TEMP\tun_extract" -Force
+          $tunExe = Get-ChildItem "$env:TEMP\tun_extract" -Filter "*.exe" -Recurse | Select-Object -First 1
+          Copy-Item $tunExe.FullName (Join-Path $nativeDir "tun2socks.exe") -Force
+
+          # 3. Free open-source Dastkhat Persian/Latin UI font (non-fatal if upstream changes)
+          try {
+            $fontZip = "$env:TEMP\dastkhat.zip"
+            Invoke-WebRequest -Uri "https://github.com/dastyar-io/dastkhat-font/archive/refs/heads/main.zip" -OutFile $fontZip
+            Expand-Archive -Path $fontZip -DestinationPath "$env:TEMP\dastkhat_extract" -Force
+            $ttfs = Get-ChildItem "$env:TEMP\dastkhat_extract" -Filter "*.ttf" -Recurse |
+              Where-Object { $_.FullName -match "Main[\\/]Dastkhat[\\/]TTF" -and $_.Name -match "Regular|Medium|Bold" }
+            if (-not $ttfs) {
+              $ttfs = Get-ChildItem "$env:TEMP\dastkhat_extract" -Filter "*.ttf" -Recurse |
+                Where-Object { $_.Name -match "Dastkhat.*(Regular|Bold)\.ttf$" } |
+                Select-Object -First 3
+            }
+            $ttfs | ForEach-Object { Copy-Item $_.FullName $fontsDir -Force }
+          } catch {
+            Write-Warning "Skipping Dastkhat TTF embed: $_"
           }
 
-          New-Item -ItemType Directory -Force -Path ./release_assets | Out-Null
-          $exes | ForEach-Object { Copy-Item $_.FullName ./release_assets -Force }
+      - name: Restore & Publish Portable Single-File EXE
+        shell: pwsh
+        run: |
+          $projFile = Join-Path "${{ steps.prep.outputs.proj_dir }}" "NetBridge.csproj"
+          $ver = "${{ steps.prep.outputs.version }}"
+
+          Write-Host "Publishing $projFile version $ver"
+          dotnet restore $projFile -r win-x64
+          dotnet publish $projFile `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            --no-restore `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:IncludeAllContentForSelfExtract=true `
+            -p:Version=$ver `
+            -o publish_out
+
+          if (-not (Test-Path "publish_out/NetBridge.exe")) {
+            throw "Expected publish_out/NetBridge.exe was not generated."
+          }
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NetBridge-win-x64-v${{ steps.prep.outputs.version }}
+          path: publish_out/NetBridge.exe
+          retention-days: 30
 
       - name: Create GitHub Release
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ inputs.version }}
-          name: Release ${{ inputs.version }}
-          files: ./release_assets/*.exe
+          tag_name: ${{ steps.prep.outputs.release_tag }}
+          name: Release ${{ steps.prep.outputs.release_tag }}
+          files: publish_out/NetBridge.exe
           generate_release_notes: true

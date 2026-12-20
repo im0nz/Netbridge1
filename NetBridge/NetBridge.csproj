@@ -17,7 +17,7 @@
     <Company>imonz (https://imonz.ir)</Company>
     <Authors>imonz</Authors>
     <Description>Portable Windows 10/11 VPN &amp; Proxy Hotspot/LAN Bridge by imonz</Description>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
 
     <!-- Portable Single-File Self-Contained Configuration -->
     <PublishSingleFile>true</PublishSingleFile>

@@ -523,8 +523,9 @@ public sealed class HotspotAndIcsService
                 result = await _tetheringManager.StartTetheringAsync().AsTask();
             }
 
-            // If icssvc was still settling, retry once
-            if (result.Status == TetheringOperationStatus.InTransition)
+            // If icssvc was still settling, wait and retry once
+            if (result.Status == TetheringOperationStatus.Unknown
+                || _tetheringManager.TetheringOperationalState == TetheringOperationalState.InTransition)
             {
                 await WaitWhileInTransitionAsync(_tetheringManager, TimeSpan.FromSeconds(10), ct);
                 if (_tetheringManager.TetheringOperationalState != TetheringOperationalState.On)
