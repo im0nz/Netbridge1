@@ -132,6 +132,9 @@ public sealed class ActiveCleanupState
     public string? OriginalPrivateDnsPrimary { get; init; }
     public string? OriginalPrivateDnsSecondary { get; init; }
     public bool PrivateDnsWasDhcp { get; init; }
+    public string? OriginalPublicDnsPrimary { get; init; }
+    public string? OriginalPublicDnsSecondary { get; init; }
+    public bool PublicDnsWasDhcp { get; init; }
     public int? OriginalPrivateMtu { get; init; }
     public int? OriginalPublicMtu { get; init; }
     public bool TunBridgeWasCreated { get; init; }

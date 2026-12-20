@@ -66,6 +66,8 @@ public sealed class LocalizationService : ObservableObject
         ["ReadyStatus"] = ("Ready to bridge VPN or Proxy", "آماده اشتراک‌گذاری VPN یا پروکسی"),
         ["NoVpnFound"] = ("No active VPN or local proxy detected. Connect your VPN/V2Ray and click Refresh.", "هیچ VPN یا پروکسی فعالی یافت نشد. ابتدا فیلترشکن را وصل کرده و بروزرسانی بزنید."),
         ["StoppedCleanly"] = ("Sharing stopped cleanly. Windows network restored.", "اشتراک‌گذاری متوقف شد و تنظیمات شبکه ویندوز به حالت اولیه بازگشت."),
+        ["CopyError"] = ("Copy Error", "کپی خطا"),
+        ["Copied"] = ("Copied!", "کپی شد!"),
         ["LangToggle"] = ("FA", "EN")
     };
 

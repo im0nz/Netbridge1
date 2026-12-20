@@ -4,6 +4,7 @@ using System.Management;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -17,7 +18,7 @@ public sealed class HotspotAndIcsService
 {
     private const string KillSwitchFirewallRuleName = "NetBridge_KillSwitch_Block";
     private const string UpnpFirewallRuleName = "NetBridge_Console_UPnP";
-    private const string Ipv6GuardFirewallRuleName = "NetBridge_IPv6_LeakGuard";
+    private const string LegacyIpv6GuardFirewallRuleName = "NetBridge_IPv6_LeakGuard";
     private const int ConsoleOptimalMtu = 1450;
 
     private static readonly string StateDir = Path.Combine(
@@ -108,36 +109,49 @@ public sealed class HotspotAndIcsService
     {
         await StopSharingAsync();
 
+        EnsureWindowsServiceRunning("SharedAccess");
+        if (mode == ShareMode.Hotspot)
+        {
+            EnsureWindowsServiceRunning("icssvc");
+        }
+
         string publicAdapterName;
+        string? publicAdapterId;
         bool createdTun = false;
 
         if (source.Kind == SourceKind.LocalProxy)
         {
-            publicAdapterName = await _tunBridge.StartBridgeAsync(source, ct);
+            (publicAdapterName, publicAdapterId) = await _tunBridge.StartBridgeAsync(source, ct);
             createdTun = true;
         }
         else
         {
             publicAdapterName = source.AdapterName
-                ?? throw new InvalidOperationException("Selected VPN adapter has no interface name.");
+                ?? throw new InvalidOperationException("[Source] Selected VPN adapter has no interface name.");
+            publicAdapterId = source.AdapterId
+                ?? FindAdapterIdByName(publicAdapterName);
         }
 
         string privateAdapterName;
+        string? privateAdapterId;
+
         if (mode == ShareMode.Hotspot)
         {
-            await StartWinRtHotspotAsync(ssid, password, hotspotBand);
-            privateAdapterName = await WaitForHotspotVirtualAdapterAsync(ct);
+            await StartWinRtHotspotAsync(ssid, password, hotspotBand, ct);
+            (privateAdapterName, privateAdapterId) = await WaitForHotspotVirtualAdapterAsync(ct);
         }
         else
         {
             if (lanAdapter is null)
             {
-                throw new InvalidOperationException("Select a physical Ethernet/LAN adapter first.");
+                throw new InvalidOperationException("[LAN] Select a physical Ethernet/LAN adapter first.");
             }
             privateAdapterName = lanAdapter.Name;
+            privateAdapterId = lanAdapter.Id;
         }
 
-        var (origDns1, origDns2, wasDhcp) = ReadCurrentIpv4Dns(privateAdapterName);
+        var (origPrivDns1, origPrivDns2, privWasDhcp) = ReadCurrentIpv4Dns(privateAdapterName);
+        var (origPubDns1, origPubDns2, pubWasDhcp) = ReadCurrentIpv4Dns(publicAdapterName);
         var origPrivateMtu = ReadInterfaceMtu(privateAdapterName);
         var origPublicMtu = ReadInterfaceMtu(publicAdapterName);
 
@@ -146,9 +160,12 @@ public sealed class HotspotAndIcsService
             StartedUtc = DateTime.UtcNow,
             PublicAdapterName = publicAdapterName,
             PrivateAdapterName = privateAdapterName,
-            OriginalPrivateDnsPrimary = origDns1,
-            OriginalPrivateDnsSecondary = origDns2,
-            PrivateDnsWasDhcp = wasDhcp,
+            OriginalPrivateDnsPrimary = origPrivDns1,
+            OriginalPrivateDnsSecondary = origPrivDns2,
+            PrivateDnsWasDhcp = privWasDhcp,
+            OriginalPublicDnsPrimary = origPubDns1,
+            OriginalPublicDnsSecondary = origPubDns2,
+            PublicDnsWasDhcp = pubWasDhcp,
             OriginalPrivateMtu = origPrivateMtu,
             OriginalPublicMtu = origPublicMtu,
             TunBridgeWasCreated = createdTun,
@@ -158,23 +175,24 @@ public sealed class HotspotAndIcsService
         SaveCleanupState(_currentState);
         _lastPrivateAdapterName = privateAdapterName;
 
-        // Enable Windows ICS between Public (VPN/TUN) and Private (Hotspot/LAN)
-        EnableIcsSharing(publicAdapterName, privateAdapterName);
+        // Enable Windows ICS between Public (VPN/TUN) and Private (Hotspot/LAN) via STA IDispatch
+        await EnableIcsSharingWithRetryAsync(publicAdapterName, publicAdapterId, privateAdapterName, privateAdapterId, ct);
 
-        // Apply Smart DNS to Private interface
+        // Apply Smart DNS to the PUBLIC (VPN/TUN) adapter so Windows ICS's 192.168.137.1 DNS forwarder
+        // continues working properly while resolving client queries with the selected Smart DNS.
         var (dns1, dns2) = ResolveDnsPair(dnsPreset, customPrimaryDns, customSecondaryDns);
         if (!string.IsNullOrWhiteSpace(dns1))
         {
-            await ApplyDnsAsync(privateAdapterName, dns1, dns2, ct);
+            await ApplyDnsAsync(publicAdapterName, dns1, dns2, ct);
         }
 
-        // Apply IPv6 Leak Guard so client IPv6 never bypasses IPv4 VPN/TUN
+        // Disable IPv6 router discovery/advertising on the Private adapter to prevent IPv6 leaks
         if (ipv6LeakGuardEnabled)
         {
             await EnableIpv6LeakGuardAsync(privateAdapterName, ct);
         }
 
-        // Apply Console Mode (UPnP + MTU optimization + NAT friendliness)
+        // Apply Console Mode (UPnP + MTU optimization)
         if (consoleModeEnabled)
         {
             await EnableConsoleModeAsync(publicAdapterName, privateAdapterName, ct);
@@ -187,19 +205,18 @@ public sealed class HotspotAndIcsService
     {
         try
         {
-            await SetKillSwitchBlockAsync(false);
+            RunCommandSync("netsh.exe", $"advfirewall firewall delete rule name=\"{KillSwitchFirewallRuleName}\"");
         }
         catch
         {
             // Ignore firewall cleanup error
         }
 
-        DisableAllIcsSharing();
-
         if (_tetheringManager is not null)
         {
             try
             {
+                await WaitWhileInTransitionAsync(_tetheringManager, TimeSpan.FromSeconds(5), CancellationToken.None);
                 if (_tetheringManager.TetheringOperationalState == TetheringOperationalState.On)
                 {
                     await _tetheringManager.StopTetheringAsync().AsTask();
@@ -212,6 +229,8 @@ public sealed class HotspotAndIcsService
             _tetheringManager = null;
         }
 
+        DisableAllIcsSharingSafe();
+
         await RevertInterfaceOverridesAsync(_currentState);
         await _tunBridge.StopBridgeAsync();
         RemoveConsoleFirewallRules();
@@ -219,6 +238,8 @@ public sealed class HotspotAndIcsService
 
         _currentState = null;
         _lastPrivateAdapterName = null;
+        _lastRxBytes = 0;
+        _lastTxBytes = 0;
         DeleteCleanupStateFile();
     }
 
@@ -231,27 +252,33 @@ public sealed class HotspotAndIcsService
 
         if (block)
         {
-            DisableAllIcsSharing();
-            if (!string.IsNullOrWhiteSpace(_currentState.PrivateAdapterName))
+            // Immediately stop ICS NAT forwarding so connected clients lose access instead of leaking real IP.
+            DisableAllIcsSharingSafe();
+
+            // Block forwarded traffic from the ICS client subnet ONLY — never block host PC internet
+            // so the VPN client itself can automatically reconnect.
+            await RunCommandAsync("netsh.exe", $"advfirewall firewall delete rule name=\"{KillSwitchFirewallRuleName}\"");
+            await RunCommandAsync("netsh.exe",
+                $"advfirewall firewall add rule name=\"{KillSwitchFirewallRuleName}\" dir=in action=block localip=192.168.137.1 remoteip=192.168.137.2-192.168.137.254 enable=yes profile=any");
+
+            _currentState = new ActiveCleanupState
             {
-                var cmd = $"advfirewall firewall add rule name=\"{KillSwitchFirewallRuleName}\" dir=out action=block enable=yes profile=any";
-                await RunCommandAsync("netsh.exe", cmd);
-                _currentState = new ActiveCleanupState
-                {
-                    StartedUtc = _currentState.StartedUtc,
-                    PublicAdapterName = _currentState.PublicAdapterName,
-                    PrivateAdapterName = _currentState.PrivateAdapterName,
-                    OriginalPrivateDnsPrimary = _currentState.OriginalPrivateDnsPrimary,
-                    OriginalPrivateDnsSecondary = _currentState.OriginalPrivateDnsSecondary,
-                    PrivateDnsWasDhcp = _currentState.PrivateDnsWasDhcp,
-                    OriginalPrivateMtu = _currentState.OriginalPrivateMtu,
-                    OriginalPublicMtu = _currentState.OriginalPublicMtu,
-                    TunBridgeWasCreated = _currentState.TunBridgeWasCreated,
-                    KillSwitchFirewallApplied = true,
-                    Ipv6LeakGuardApplied = _currentState.Ipv6LeakGuardApplied
-                };
-                SaveCleanupState(_currentState);
-            }
+                StartedUtc = _currentState.StartedUtc,
+                PublicAdapterName = _currentState.PublicAdapterName,
+                PrivateAdapterName = _currentState.PrivateAdapterName,
+                OriginalPrivateDnsPrimary = _currentState.OriginalPrivateDnsPrimary,
+                OriginalPrivateDnsSecondary = _currentState.OriginalPrivateDnsSecondary,
+                PrivateDnsWasDhcp = _currentState.PrivateDnsWasDhcp,
+                OriginalPublicDnsPrimary = _currentState.OriginalPublicDnsPrimary,
+                OriginalPublicDnsSecondary = _currentState.OriginalPublicDnsSecondary,
+                PublicDnsWasDhcp = _currentState.PublicDnsWasDhcp,
+                OriginalPrivateMtu = _currentState.OriginalPrivateMtu,
+                OriginalPublicMtu = _currentState.OriginalPublicMtu,
+                TunBridgeWasCreated = _currentState.TunBridgeWasCreated,
+                KillSwitchFirewallApplied = true,
+                Ipv6LeakGuardApplied = _currentState.Ipv6LeakGuardApplied
+            };
+            SaveCleanupState(_currentState);
         }
         else
         {
@@ -259,7 +286,9 @@ public sealed class HotspotAndIcsService
             if (!string.IsNullOrWhiteSpace(_currentState.PublicAdapterName)
                 && !string.IsNullOrWhiteSpace(_currentState.PrivateAdapterName))
             {
-                EnableIcsSharing(_currentState.PublicAdapterName, _currentState.PrivateAdapterName);
+                var pubId = FindAdapterIdByName(_currentState.PublicAdapterName);
+                var privId = FindAdapterIdByName(_currentState.PrivateAdapterName);
+                await EnableIcsSharingWithRetryAsync(_currentState.PublicAdapterName, pubId, _currentState.PrivateAdapterName, privId, CancellationToken.None);
             }
         }
     }
@@ -269,7 +298,7 @@ public sealed class HotspotAndIcsService
         TunBridgeService.KillOrphanTun2SocksProcesses();
         await RunCommandAsync("netsh.exe", $"advfirewall firewall delete rule name=\"{KillSwitchFirewallRuleName}\"");
         await RunCommandAsync("netsh.exe", $"advfirewall firewall delete rule name=\"{UpnpFirewallRuleName}\"");
-        await RunCommandAsync("netsh.exe", $"advfirewall firewall delete rule name=\"{Ipv6GuardFirewallRuleName}\"");
+        await RunCommandAsync("netsh.exe", $"advfirewall firewall delete rule name=\"{LegacyIpv6GuardFirewallRuleName}\"");
 
         if (!File.Exists(StateFilePath))
         {
@@ -280,13 +309,13 @@ public sealed class HotspotAndIcsService
         {
             var json = await File.ReadAllTextAsync(StateFilePath);
             var staleState = JsonSerializer.Deserialize<ActiveCleanupState>(json);
-            DisableAllIcsSharing();
+            DisableAllIcsSharingSafe();
             DisableIpv6LeakGuardSync(staleState?.PrivateAdapterName);
             await RevertInterfaceOverridesAsync(staleState);
         }
         catch
         {
-            DisableAllIcsSharing();
+            DisableAllIcsSharingSafe();
         }
         finally
         {
@@ -300,30 +329,40 @@ public sealed class HotspotAndIcsService
         {
             RunCommandSync("netsh.exe", $"advfirewall firewall delete rule name=\"{KillSwitchFirewallRuleName}\"");
             RunCommandSync("netsh.exe", $"advfirewall firewall delete rule name=\"{UpnpFirewallRuleName}\"");
+            RunCommandSync("netsh.exe", $"advfirewall firewall delete rule name=\"{LegacyIpv6GuardFirewallRuleName}\"");
             DisableIpv6LeakGuardSync(_currentState?.PrivateAdapterName);
-            DisableAllIcsSharing();
 
             if (_tetheringManager is { TetheringOperationalState: TetheringOperationalState.On })
             {
                 _tetheringManager.StopTetheringAsync().AsTask().GetAwaiter().GetResult();
             }
 
+            DisableAllIcsSharingSafe();
+
             if (_currentState is not null)
             {
-                if (!string.IsNullOrWhiteSpace(_currentState.PrivateAdapterName))
+                if (!string.IsNullOrWhiteSpace(_currentState.PrivateAdapterName) && _currentState.OriginalPrivateMtu is int mtu)
                 {
-                    if (_currentState.PrivateDnsWasDhcp)
-                    {
-                        RunCommandSync("netsh.exe", $"interface ipv4 set dnsservers name=\"{_currentState.PrivateAdapterName}\" source=dhcp");
-                    }
-                    if (_currentState.OriginalPrivateMtu is int mtu)
-                    {
-                        RunCommandSync("netsh.exe", $"interface ipv4 set subinterface \"{_currentState.PrivateAdapterName}\" mtu={mtu} store=active");
-                    }
+                    RunCommandSync("netsh.exe", $"interface ipv4 set subinterface \"{_currentState.PrivateAdapterName}\" mtu={mtu} store=active");
                 }
-                if (!string.IsNullOrWhiteSpace(_currentState.PublicAdapterName) && _currentState.OriginalPublicMtu is int pubMtu)
+                if (!string.IsNullOrWhiteSpace(_currentState.PublicAdapterName))
                 {
-                    RunCommandSync("netsh.exe", $"interface ipv4 set subinterface \"{_currentState.PublicAdapterName}\" mtu={pubMtu} store=active");
+                    if (!_currentState.TunBridgeWasCreated)
+                    {
+                        if (_currentState.PublicDnsWasDhcp)
+                        {
+                            RunCommandSync("netsh.exe", $"interface ipv4 set dnsservers name=\"{_currentState.PublicAdapterName}\" source=dhcp");
+                        }
+                        else if (!string.IsNullOrWhiteSpace(_currentState.OriginalPublicDnsPrimary))
+                        {
+                            RunCommandSync("netsh.exe", $"interface ipv4 set dnsservers name=\"{_currentState.PublicAdapterName}\" static {_currentState.OriginalPublicDnsPrimary} primary validate=no");
+                        }
+                    }
+
+                    if (_currentState.OriginalPublicMtu is int pubMtu)
+                    {
+                        RunCommandSync("netsh.exe", $"interface ipv4 set subinterface \"{_currentState.PublicAdapterName}\" mtu={pubMtu} store=active");
+                    }
                 }
             }
 
@@ -353,7 +392,6 @@ public sealed class HotspotAndIcsService
 
                 if (_lastRxBytes > 0 && _lastTxBytes > 0)
                 {
-                    // On the shared Private interface, BytesSent = download to client, BytesReceived = upload from client
                     var downBytes = Math.Max(0, stats.BytesSent - _lastTxBytes);
                     var upBytes = Math.Max(0, stats.BytesReceived - _lastRxBytes);
                     totalDownMbps = Math.Round((downBytes * 8.0) / (elapsed * 1_000_000.0), 2);
@@ -395,7 +433,6 @@ public sealed class HotspotAndIcsService
             }
         }
 
-        // Supplement with ICS subnet ARP entries (192.168.137.2 - 192.168.137.254)
         foreach (var (ip, mac) in ReadIcsSubnetArpEntries())
         {
             if (seenMacs.Contains(mac))
@@ -416,22 +453,37 @@ public sealed class HotspotAndIcsService
         return clients;
     }
 
-    private async Task StartWinRtHotspotAsync(string ssid, string password, HotspotBand band)
+    private async Task StartWinRtHotspotAsync(string ssid, string password, HotspotBand band, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(ssid))
         {
-            throw new ArgumentException("Hotspot SSID cannot be empty.");
+            throw new ArgumentException("[Hotspot] Hotspot SSID cannot be empty.");
         }
         if (password.Length < 8)
         {
-            throw new ArgumentException("Hotspot password must be at least 8 characters.");
+            throw new ArgumentException("[Hotspot] Hotspot password must be at least 8 characters.");
         }
 
-        var profile = NetworkInformation.GetInternetConnectionProfile()
-            ?? NetworkInformation.GetConnectionProfiles().FirstOrDefault(p => p.GetNetworkConnectivityLevel() != NetworkConnectivityLevel.None)
-            ?? throw new InvalidOperationException("No active internet connection profile found for Windows Mobile Hotspot.");
+        var profile = SelectBestConnectionProfileForHotspot()
+            ?? throw new InvalidOperationException("[Hotspot] No active internet connection profile found for Windows Mobile Hotspot.");
 
         _tetheringManager = NetworkOperatorTetheringManager.CreateFromConnectionProfile(profile);
+
+        // If the hotspot is transitioning or currently on, wait/stop cleanly before reconfiguring
+        await WaitWhileInTransitionAsync(_tetheringManager, TimeSpan.FromSeconds(8), ct);
+        if (_tetheringManager.TetheringOperationalState == TetheringOperationalState.On)
+        {
+            try
+            {
+                await _tetheringManager.StopTetheringAsync().AsTask();
+                await WaitWhileInTransitionAsync(_tetheringManager, TimeSpan.FromSeconds(8), ct);
+                await Task.Delay(350, ct);
+            }
+            catch
+            {
+                // Proceed to reconfigure
+            }
+        }
 
         var config = new NetworkOperatorTetheringAccessPointConfiguration
         {
@@ -446,102 +498,243 @@ public sealed class HotspotAndIcsService
             _ => TetheringWiFiBand.Auto
         };
 
+        bool bandApplied = false;
         if (config.IsBandSupported(targetBand))
         {
             config.Band = targetBand;
+            bandApplied = targetBand != TetheringWiFiBand.Auto;
         }
 
         await _tetheringManager.ConfigureAccessPointAsync(config).AsTask();
+        await Task.Delay(350, ct);
+        await WaitWhileInTransitionAsync(_tetheringManager, TimeSpan.FromSeconds(8), ct);
 
         if (_tetheringManager.TetheringOperationalState != TetheringOperationalState.On)
         {
             var result = await _tetheringManager.StartTetheringAsync().AsTask();
-            if (result.Status != TetheringOperationStatus.Success)
+
+            // If a specific band (e.g. 5 GHz) failed to initialize on the Wi-Fi driver, retry with Auto band
+            if (result.Status != TetheringOperationStatus.Success && bandApplied)
             {
-                throw new InvalidOperationException($"Windows Mobile Hotspot failed to start: {result.Status} ({result.AdditionalErrorMessage})");
+                config.Band = TetheringWiFiBand.Auto;
+                await _tetheringManager.ConfigureAccessPointAsync(config).AsTask();
+                await Task.Delay(400, ct);
+                await WaitWhileInTransitionAsync(_tetheringManager, TimeSpan.FromSeconds(8), ct);
+                result = await _tetheringManager.StartTetheringAsync().AsTask();
             }
+
+            // If icssvc was still settling, retry once
+            if (result.Status == TetheringOperationStatus.InTransition)
+            {
+                await WaitWhileInTransitionAsync(_tetheringManager, TimeSpan.FromSeconds(10), ct);
+                if (_tetheringManager.TetheringOperationalState != TetheringOperationalState.On)
+                {
+                    result = await _tetheringManager.StartTetheringAsync().AsTask();
+                }
+            }
+
+            if (_tetheringManager.TetheringOperationalState != TetheringOperationalState.On
+                && result.Status != TetheringOperationStatus.Success)
+            {
+                var detail = string.IsNullOrWhiteSpace(result.AdditionalErrorMessage)
+                    ? ""
+                    : $" ({result.AdditionalErrorMessage})";
+                throw new InvalidOperationException($"[Hotspot] Windows Mobile Hotspot failed to start: {result.Status}{detail}");
+            }
+        }
+    }
+
+    private static ConnectionProfile? SelectBestConnectionProfileForHotspot()
+    {
+        var profiles = NetworkInformation.GetConnectionProfiles()
+            .Where(p => p.GetNetworkConnectivityLevel() != NetworkConnectivityLevel.None)
+            .ToList();
+
+        // Prefer physical Wi-Fi / Ethernet profiles over VPN/TUN/Wi-Fi Direct profiles when launching Hotspot
+        var preferred = profiles.FirstOrDefault(p =>
+        {
+            var name = p.ProfileName ?? "";
+            return !name.Contains(TunBridgeService.TunAdapterName, StringComparison.OrdinalIgnoreCase)
+                && !name.Contains("Wi-Fi Direct", StringComparison.OrdinalIgnoreCase)
+                && !name.Contains("Local Area Connection*", StringComparison.OrdinalIgnoreCase)
+                && (p.IsWlanConnectionProfile || p.NetworkAdapter?.IanaInterfaceType == 6);
+        });
+
+        return preferred
+            ?? NetworkInformation.GetInternetConnectionProfile()
+            ?? profiles.FirstOrDefault();
+    }
+
+    private static async Task WaitWhileInTransitionAsync(
+        NetworkOperatorTetheringManager manager,
+        TimeSpan timeout,
+        CancellationToken ct)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (manager.TetheringOperationalState == TetheringOperationalState.InTransition && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(250, ct);
         }
     }
 
     private static async Task EnableIpv6LeakGuardAsync(string privateAdapterName, CancellationToken ct)
     {
+        await RunCommandAsync("netsh.exe", $"advfirewall firewall delete rule name=\"{LegacyIpv6GuardFirewallRuleName}\"", ct);
         await RunCommandAsync("netsh.exe", $"interface ipv6 set interface \"{privateAdapterName}\" routerdiscovery=disabled advertise=disabled", ct);
-        await RunCommandAsync("netsh.exe",
-            $"advfirewall firewall add rule name=\"{Ipv6GuardFirewallRuleName}\" dir=out action=block protocol=ipv6 enable=yes profile=any",
-            ct);
     }
 
     private static void DisableIpv6LeakGuardSync(string? privateAdapterName)
     {
-        RunCommandSync("netsh.exe", $"advfirewall firewall delete rule name=\"{Ipv6GuardFirewallRuleName}\"");
+        RunCommandSync("netsh.exe", $"advfirewall firewall delete rule name=\"{LegacyIpv6GuardFirewallRuleName}\"");
         if (!string.IsNullOrWhiteSpace(privateAdapterName))
         {
             RunCommandSync("netsh.exe", $"interface ipv6 set interface \"{privateAdapterName}\" routerdiscovery=enabled advertise=default");
         }
     }
 
-    private static async Task<string> WaitForHotspotVirtualAdapterAsync(CancellationToken ct)
+    private static async Task<(string AdapterName, string AdapterId)> WaitForHotspotVirtualAdapterAsync(CancellationToken ct)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(8);
+        var deadline = DateTime.UtcNow.AddSeconds(15);
         while (DateTime.UtcNow < deadline)
         {
             ct.ThrowIfCancellationRequested();
-            var nic = NetworkInterface.GetAllNetworkInterfaces()
-                .FirstOrDefault(n => n.OperationalStatus == OperationalStatus.Up
-                    && (n.Description.Contains("Wi-Fi Direct Virtual Adapter", StringComparison.OrdinalIgnoreCase)
-                        || n.Name.Contains("Local Area Connection*", StringComparison.OrdinalIgnoreCase)));
+            var all = NetworkInterface.GetAllNetworkInterfaces();
 
-            if (nic is not null)
+            // 1. Most reliable & locale-independent: whichever Wi-Fi Direct / virtual adapter holds 192.168.137.1
+            var byIp = all.FirstOrDefault(n =>
+                n.GetIPProperties().UnicastAddresses.Any(u => u.Address.ToString() == "192.168.137.1"));
+            if (byIp is not null)
             {
-                return nic.Name;
+                return (byIp.Name, byIp.Id);
             }
 
-            await Task.Delay(300, ct);
+            // 2. Fallback: Up Wi-Fi Direct / Hosted Network virtual adapter
+            var byDesc = all.FirstOrDefault(n =>
+                n.OperationalStatus == OperationalStatus.Up
+                && (n.Description.Contains("Wi-Fi Direct Virtual Adapter", StringComparison.OrdinalIgnoreCase)
+                    || n.Description.Contains("Hosted Network Virtual Adapter", StringComparison.OrdinalIgnoreCase)));
+            if (byDesc is not null)
+            {
+                return (byDesc.Name, byDesc.Id);
+            }
+
+            // 3. Fallback: English Local Area Connection* pattern
+            var byName = all.FirstOrDefault(n =>
+                n.OperationalStatus == OperationalStatus.Up
+                && n.Name.Contains("Local Area Connection*", StringComparison.OrdinalIgnoreCase));
+            if (byName is not null)
+            {
+                return (byName.Name, byName.Id);
+            }
+
+            await Task.Delay(350, ct);
         }
 
-        throw new System.TimeoutException("Microsoft Wi-Fi Direct Virtual Adapter did not come online after starting Hotspot.");
+        throw new System.TimeoutException("[Hotspot] Timed out waiting for Microsoft Wi-Fi Direct Virtual Adapter (192.168.137.1) to come online.");
     }
 
-    private static void EnableIcsSharing(string publicAdapterName, string privateAdapterName)
+    private static async Task EnableIcsSharingWithRetryAsync(
+        string publicAdapterName,
+        string? publicAdapterId,
+        string privateAdapterName,
+        string? privateAdapterId,
+        CancellationToken ct)
+    {
+        Exception? lastEx = null;
+        for (int attempt = 1; attempt <= 2; attempt++)
+        {
+            try
+            {
+                EnsureWindowsServiceRunning("SharedAccess");
+                await RunOnStaThreadAsync(() =>
+                {
+                    EnableIcsSharingCore(publicAdapterName, publicAdapterId, privateAdapterName, privateAdapterId);
+                });
+                return;
+            }
+            catch (Exception ex)
+            {
+                lastEx = ex;
+                if (attempt < 2)
+                {
+                    await Task.Delay(800, ct);
+                }
+            }
+        }
+
+        var hresult = lastEx is COMException comEx ? $" (HRESULT 0x{comEx.HResult:X8})" : "";
+        throw new InvalidOperationException($"[ICS] Failed to bridge '{publicAdapterName}' -> '{privateAdapterName}'{hresult}: {lastEx?.Message}", lastEx);
+    }
+
+    private static void EnableIcsSharingCore(
+        string publicAdapterName,
+        string? publicAdapterId,
+        string privateAdapterName,
+        string? privateAdapterId)
     {
         var sharingType = Type.GetTypeFromProgID("HNetCfg.HNetShare")
             ?? throw new PlatformNotSupportedException("Windows ICS (HNetCfg.HNetShare) COM component is unavailable.");
 
-        dynamic manager = Activator.CreateInstance(sharingType)!;
+        var manager = Activator.CreateInstance(sharingType)
+            ?? throw new InvalidOperationException("Failed to instantiate HNetCfg.HNetShare COM object.");
+
         try
         {
             DisableAllIcsSharingInternal(manager);
+            Thread.Sleep(400);
 
-            dynamic? publicConfig = null;
-            dynamic? privateConfig = null;
+            object? publicConfig = null;
+            object? privateConfig = null;
 
-            foreach (dynamic conn in manager.EnumEveryConnection)
+            var enumConnections = GetComProperty(manager, "EnumEveryConnection");
+            if (enumConnections is not System.Collections.IEnumerable enumerable)
             {
-                dynamic props = manager.NetConnectionProps[conn];
-                string connName = props.Name;
+                throw new InvalidOperationException("ICS EnumEveryConnection returned null.");
+            }
 
-                if (string.Equals(connName, publicAdapterName, StringComparison.OrdinalIgnoreCase))
+            foreach (var conn in enumerable)
+            {
+                if (conn is null) continue;
+                var props = GetComIndexedProperty(manager, "NetConnectionProps", conn);
+                if (props is null) continue;
+
+                var connGuid = GetComProperty(props, "Guid")?.ToString();
+                var connName = GetComProperty(props, "Name")?.ToString();
+
+                bool isPublic = IsAdapterMatch(connGuid, connName, publicAdapterId, publicAdapterName);
+                bool isPrivate = IsAdapterMatch(connGuid, connName, privateAdapterId, privateAdapterName);
+
+                if (isPublic)
                 {
-                    publicConfig = manager.INetSharingConfigurationForINetConnection[conn];
+                    publicConfig = GetComIndexedProperty(manager, "INetSharingConfigurationForINetConnection", conn);
                 }
-                else if (string.Equals(connName, privateAdapterName, StringComparison.OrdinalIgnoreCase))
+                else if (isPrivate)
                 {
-                    privateConfig = manager.INetSharingConfigurationForINetConnection[conn];
+                    privateConfig = GetComIndexedProperty(manager, "INetSharingConfigurationForINetConnection", conn);
+                }
+
+                if (Marshal.IsComObject(props))
+                {
+                    Marshal.ReleaseComObject(props);
                 }
             }
 
             if (publicConfig is null)
             {
-                throw new InvalidOperationException($"ICS could not locate source adapter '{publicAdapterName}'.");
+                throw new InvalidOperationException($"ICS could not locate source adapter '{publicAdapterName}' ({publicAdapterId ?? "no-guid"}).");
             }
             if (privateConfig is null)
             {
-                throw new InvalidOperationException($"ICS could not locate destination adapter '{privateAdapterName}'.");
+                throw new InvalidOperationException($"ICS could not locate destination adapter '{privateAdapterName}' ({privateAdapterId ?? "no-guid"}).");
             }
 
             // 0 = ICSSHARINGTYPE_PUBLIC, 1 = ICSSHARINGTYPE_PRIVATE
-            publicConfig.EnableSharing(0);
-            privateConfig.EnableSharing(1);
+            InvokeComMethod(publicConfig, "EnableSharing", 0);
+            Thread.Sleep(250);
+            InvokeComMethod(privateConfig, "EnableSharing", 1);
+
+            if (Marshal.IsComObject(publicConfig)) Marshal.ReleaseComObject(publicConfig);
+            if (Marshal.IsComObject(privateConfig)) Marshal.ReleaseComObject(privateConfig);
         }
         finally
         {
@@ -552,35 +745,66 @@ public sealed class HotspotAndIcsService
         }
     }
 
-    private static void DisableAllIcsSharing()
+    private static void DisableAllIcsSharingSafe()
     {
-        var sharingType = Type.GetTypeFromProgID("HNetCfg.HNetShare");
-        if (sharingType is null) return;
-
-        dynamic manager = Activator.CreateInstance(sharingType)!;
         try
         {
-            DisableAllIcsSharingInternal(manager);
-        }
-        finally
-        {
-            if (Marshal.IsComObject(manager))
+            var task = RunOnStaThreadAsync(() =>
             {
-                Marshal.ReleaseComObject(manager);
-            }
+                var sharingType = Type.GetTypeFromProgID("HNetCfg.HNetShare");
+                if (sharingType is null) return;
+
+                var manager = Activator.CreateInstance(sharingType);
+                if (manager is null) return;
+
+                try
+                {
+                    DisableAllIcsSharingInternal(manager);
+                }
+                finally
+                {
+                    if (Marshal.IsComObject(manager))
+                    {
+                        Marshal.ReleaseComObject(manager);
+                    }
+                }
+            });
+            task.Wait(TimeSpan.FromSeconds(4));
+        }
+        catch
+        {
+            // Best effort cleanup
         }
     }
 
-    private static void DisableAllIcsSharingInternal(dynamic manager)
+    private static void DisableAllIcsSharingInternal(object manager)
     {
-        foreach (dynamic conn in manager.EnumEveryConnection)
+        var enumConnections = GetComProperty(manager, "EnumEveryConnection");
+        if (enumConnections is not System.Collections.IEnumerable enumerable)
         {
+            return;
+        }
+
+        foreach (var conn in enumerable)
+        {
+            if (conn is null) continue;
             try
             {
-                dynamic cfg = manager.INetSharingConfigurationForINetConnection[conn];
-                if (cfg.SharingEnabled)
+                var cfg = GetComIndexedProperty(manager, "INetSharingConfigurationForINetConnection", conn);
+                if (cfg is null) continue;
+                try
                 {
-                    cfg.DisableSharing();
+                    if (GetComProperty(cfg, "SharingEnabled") is bool enabled && enabled)
+                    {
+                        InvokeComMethod(cfg, "DisableSharing");
+                    }
+                }
+                finally
+                {
+                    if (Marshal.IsComObject(cfg))
+                    {
+                        Marshal.ReleaseComObject(cfg);
+                    }
                 }
             }
             catch
@@ -588,6 +812,62 @@ public sealed class HotspotAndIcsService
                 // Continue disabling remaining interfaces
             }
         }
+    }
+
+    private static bool IsAdapterMatch(string? connGuid, string? connName, string? targetGuid, string targetName)
+    {
+        if (!string.IsNullOrWhiteSpace(connGuid) && !string.IsNullOrWhiteSpace(targetGuid))
+        {
+            if (string.Equals(connGuid.Trim(), targetGuid.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return !string.IsNullOrWhiteSpace(connName)
+            && string.Equals(connName.Trim(), targetName.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Pure IDispatch COM helpers — eliminates C# dynamic RuntimeBinderException on .NET 10 __ComObject
+    private static object? GetComProperty(object comObj, string propertyName)
+        => comObj.GetType().InvokeMember(propertyName, BindingFlags.GetProperty, null, comObj, null);
+
+    private static object? GetComIndexedProperty(object comObj, string propertyName, params object[] args)
+    {
+        try
+        {
+            return comObj.GetType().InvokeMember(propertyName, BindingFlags.GetProperty, null, comObj, args);
+        }
+        catch (MissingMethodException)
+        {
+            return comObj.GetType().InvokeMember(propertyName, BindingFlags.InvokeMethod, null, comObj, args);
+        }
+    }
+
+    private static void InvokeComMethod(object comObj, string methodName, params object[] args)
+        => comObj.GetType().InvokeMember(methodName, BindingFlags.InvokeMethod, null, comObj, args);
+
+    private static Task RunOnStaThreadAsync(Action action)
+    {
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                action();
+                tcs.SetResult();
+            }
+            catch (Exception ex)
+            {
+                tcs.SetException(ex);
+            }
+        })
+        {
+            IsBackground = true
+        };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return tcs.Task;
     }
 
     private static async Task EnableConsoleModeAsync(string publicAdapterName, string privateAdapterName, CancellationToken ct)
@@ -620,7 +900,7 @@ public sealed class HotspotAndIcsService
                 && sc.Status != System.ServiceProcess.ServiceControllerStatus.StartPending)
             {
                 sc.Start();
-                sc.WaitForStatus(System.ServiceProcess.ServiceControllerStatus.Running, TimeSpan.FromSeconds(4));
+                sc.WaitForStatus(System.ServiceProcess.ServiceControllerStatus.Running, TimeSpan.FromSeconds(5));
             }
         }
         catch
@@ -642,7 +922,6 @@ public sealed class HotspotAndIcsService
             await RunCommandAsync("netsh.exe", $"interface ipv4 add dnsservers name=\"{adapterName}\" {secondaryDns} index=2 validate=no", ct);
         }
 
-        // Reinforce via WMI for immediate ICS DHCP DNS propagation
         try
         {
             var nic = NetworkInterface.GetAllNetworkInterfaces()
@@ -675,27 +954,37 @@ public sealed class HotspotAndIcsService
             return;
         }
 
-        if (!string.IsNullOrWhiteSpace(state.PrivateAdapterName))
+        if (!string.IsNullOrWhiteSpace(state.PrivateAdapterName) && state.OriginalPrivateMtu is int origMtu)
         {
-            if (state.PrivateDnsWasDhcp)
-            {
-                await RunCommandAsync("netsh.exe", $"interface ipv4 set dnsservers name=\"{state.PrivateAdapterName}\" source=dhcp");
-            }
-            else if (!string.IsNullOrWhiteSpace(state.OriginalPrivateDnsPrimary))
-            {
-                await ApplyDnsAsync(state.PrivateAdapterName, state.OriginalPrivateDnsPrimary, state.OriginalPrivateDnsSecondary ?? "", CancellationToken.None);
-            }
-
-            if (state.OriginalPrivateMtu is int origMtu)
-            {
-                await RunCommandAsync("netsh.exe", $"interface ipv4 set subinterface \"{state.PrivateAdapterName}\" mtu={origMtu} store=active");
-            }
+            await RunCommandAsync("netsh.exe", $"interface ipv4 set subinterface \"{state.PrivateAdapterName}\" mtu={origMtu} store=active");
         }
 
-        if (!string.IsNullOrWhiteSpace(state.PublicAdapterName) && state.OriginalPublicMtu is int origPubMtu)
+        if (!string.IsNullOrWhiteSpace(state.PublicAdapterName))
         {
-            await RunCommandAsync("netsh.exe", $"interface ipv4 set subinterface \"{state.PublicAdapterName}\" mtu={origPubMtu} store=active");
+            if (!state.TunBridgeWasCreated)
+            {
+                if (state.PublicDnsWasDhcp)
+                {
+                    await RunCommandAsync("netsh.exe", $"interface ipv4 set dnsservers name=\"{state.PublicAdapterName}\" source=dhcp");
+                }
+                else if (!string.IsNullOrWhiteSpace(state.OriginalPublicDnsPrimary))
+                {
+                    await ApplyDnsAsync(state.PublicAdapterName, state.OriginalPublicDnsPrimary, state.OriginalPublicDnsSecondary ?? "", CancellationToken.None);
+                }
+            }
+
+            if (state.OriginalPublicMtu is int origPubMtu)
+            {
+                await RunCommandAsync("netsh.exe", $"interface ipv4 set subinterface \"{state.PublicAdapterName}\" mtu={origPubMtu} store=active");
+            }
         }
+    }
+
+    private static string? FindAdapterIdByName(string adapterName)
+    {
+        return NetworkInterface.GetAllNetworkInterfaces()
+            .FirstOrDefault(n => string.Equals(n.Name, adapterName, StringComparison.OrdinalIgnoreCase))
+            ?.Id;
     }
 
     private static (string? Primary, string? Secondary, bool IsDhcp) ReadCurrentIpv4Dns(string adapterName)

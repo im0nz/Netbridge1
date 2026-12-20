@@ -101,6 +101,7 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsLanMode => ShareMode == ShareMode.LanEthernet;
     public bool IsCustomDnsSelected => SelectedDnsPreset.IsCustom;
     public bool IsSharingOrBusy => SharingState is SharingState.Active or SharingState.Starting or SharingState.KillSwitchTripped or SharingState.Stopping;
+    public bool IsErrorState => SharingState is SharingState.Error or SharingState.KillSwitchTripped;
     public bool CanEditConfig => SharingState is SharingState.Idle or SharingState.Error;
     public IReadOnlyList<HotspotBand> HotspotBands { get; } = [HotspotBand.Auto, HotspotBand.FiveGhz, HotspotBand.TwoPointFourGhz];
     public string AppVersionLabel => $"v{GitHubUpdaterService.CurrentVersion.ToString(3)}";
@@ -184,6 +185,7 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnSharingStateChanged(SharingState value)
     {
         OnPropertyChanged(nameof(IsSharingOrBusy));
+        OnPropertyChanged(nameof(IsErrorState));
         OnPropertyChanged(nameof(CanEditConfig));
 
         UpdatePrimaryButtonText(value);
@@ -459,6 +461,22 @@ public sealed partial class MainViewModel : ObservableObject
         {
             IsDownloadingUpdate = false;
             StatusBannerText = $"Update failed: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private void CopyStatus()
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(StatusBannerText))
+            {
+                System.Windows.Clipboard.SetText(StatusBannerText);
+            }
+        }
+        catch
+        {
+            // Ignore clipboard contention errors
         }
     }
 
