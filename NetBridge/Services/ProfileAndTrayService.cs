@@ -132,7 +132,7 @@ public sealed class ProfileAndTrayService : IDisposable
                     Mode = ShareMode.Hotspot,
                     HotspotSsid = "NetBridge_5G",
                     HotspotPassword = "imonz1234",
-                    DnsPresetId = "radar",
+                    DnsPresetId = "electro",
                     ConsoleModeEnabled = true,
                     KillSwitchEnabled = true
                 }

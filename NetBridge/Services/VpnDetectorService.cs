@@ -9,6 +9,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Microsoft.Win32;
 using NetBridge.Models;
 
 namespace NetBridge.Services;
@@ -28,9 +29,12 @@ public sealed class VpnDetectorService
         new("v2rayn", "v2rayN", true, [10808, 10809, 1080], ProxyProtocol.Socks5),
         new("v2ray", "V2Ray Core", true, [10808, 10809, 1080], ProxyProtocol.Socks5),
         new("xray", "Xray Core", true, [10808, 10809, 1080], ProxyProtocol.Socks5),
-        new("sing-box", "sing-box", true, [2080, 10808, 7890], ProxyProtocol.Socks5),
+        new("sing-box", "sing-box", true, [2080, 10808, 7890, 12334], ProxyProtocol.Socks5),
         new("nekoray", "Nekoray", true, [2080, 2081, 10808], ProxyProtocol.Socks5),
         new("nekobox", "NekoBox", true, [2080, 2081, 10808], ProxyProtocol.Socks5),
+        new("throne", "Throne", true, [2080, 2081, 10808], ProxyProtocol.Socks5),
+        new("karing", "Karing", true, [3066, 3067, 7890, 10808], ProxyProtocol.Socks5),
+        new("v2box", "V2Box", true, [10808, 10809, 1080], ProxyProtocol.Socks5),
         new("clash-verge", "Clash Verge", true, [7897, 7890, 7891], ProxyProtocol.Http),
         new("clash", "Clash", true, [7890, 7891, 7897], ProxyProtocol.Http),
         new("mihomo", "Mihomo Party", true, [7890, 7897, 10808], ProxyProtocol.Socks5),
@@ -52,10 +56,12 @@ public sealed class VpnDetectorService
         new("gost", "GOST Proxy", true, [1080, 8080], ProxyProtocol.Socks5),
         new("naive", "NaiveProxy", true, [1080, 10808], ProxyProtocol.Socks5),
         new("privoxy", "Privoxy", true, [8118], ProxyProtocol.Http),
+        new("netmod", "NetMod", true, [10808, 10809, 1080], ProxyProtocol.Socks5),
 
         // Adapter-Based VPN Clients
         new("wireguard", "WireGuard", false, [], ProxyProtocol.None),
         new("amnezia", "AmneziaVPN", false, [], ProxyProtocol.None),
+        new("amneziawg", "AmneziaWG", false, [], ProxyProtocol.None),
         new("openvpn", "OpenVPN", false, [], ProxyProtocol.None),
         new("openvpn-gui", "OpenVPN GUI", false, [], ProxyProtocol.None),
         new("vpnui", "Cisco AnyConnect", false, [], ProxyProtocol.None),
@@ -73,31 +79,44 @@ public sealed class VpnDetectorService
         new("pangpa", "GlobalProtect", false, [], ProxyProtocol.None),
         new("softether", "SoftEther VPN", false, [], ProxyProtocol.None),
         new("tailscale", "Tailscale", false, [], ProxyProtocol.None),
+        new("zerotier", "ZeroTier", false, [], ProxyProtocol.None),
         new("cloudflare warp", "Cloudflare WARP", false, [], ProxyProtocol.None),
         new("warp-svc", "Cloudflare WARP", false, [], ProxyProtocol.None),
-        new("outline", "Outline VPN", false, [], ProxyProtocol.None)
+        new("outline", "Outline VPN", false, [], ProxyProtocol.None),
+        new("ipvanish", "IPVanish", false, [], ProxyProtocol.None),
+        new("astrill", "Astrill VPN", false, [], ProxyProtocol.None),
+        new("kaspersky", "Kaspersky VPN", false, [], ProxyProtocol.None),
+        new("avast", "Avast SecureLine", false, [], ProxyProtocol.None),
+        new("avg", "AVG Secure VPN", false, [], ProxyProtocol.None),
+        new("bitdefender", "Bitdefender VPN", false, [], ProxyProtocol.None),
+        new("speedify", "Speedify", false, [], ProxyProtocol.None),
+        new("openconnect", "OpenConnect", false, [], ProxyProtocol.None),
+        new("hotspotshield", "Hotspot Shield", false, [], ProxyProtocol.None),
+        new("vpngate", "VPN Gate", false, [], ProxyProtocol.None)
     ];
 
     private static readonly string[] VpnAdapterKeywords =
     [
-        "wintun", "wireguard", "amnezia", "tap-windows", "openvpn", "cisco", "anyconnect",
-        "proton", "windscribe", "nordlynx", "mullvad", "expressvpn", "surfshark", "cyberghost",
-        "private internet", "adguard", "softether", "tailscale", "cloudflare", "warp", "outline",
-        "sing-tun", "sing-box", "nekobox", "clash", "v2ray", "hiddify", "fortinet", "pulse",
-        "globalprotect", "pptp", "l2tp", "sstp", "ikev2", "tun", "vpn"
+        "wintun", "wireguard", "amnezia", "tap-windows", "tap-proton", "tap-nord", "openvpn", "cisco", "anyconnect",
+        "proton", "windscribe", "nordlynx", "nordvpn", "mullvad", "expressvpn", "lightway", "surfshark", "cyberghost",
+        "private internet", "adguard", "softether", "tailscale", "zerotier", "cloudflare", "warp", "outline",
+        "sing-tun", "sing-box", "nekobox", "clash", "mihomo", "v2ray", "xray", "hiddify", "fortinet", "pulse",
+        "globalprotect", "ipvanish", "astrill", "kaspersky", "avast", "avg", "bitdefender", "speedify", "kerio",
+        "openconnect", "hotspot shield", "vpngate", "karing", "throne", "pptp", "l2tp", "sstp", "ikev2", "tun",
+        "tap", "vpn", "wg-", "wgp", "proxy", "socks", "exitlag", "gearup", "lagofast", "noping", "hamachi", "radmin"
     ];
 
     private static readonly string[] ExcludedVirtualAdapters =
     [
         "hyper-v", "vethernet", "vmware", "virtualbox", "vbox", "loopback",
         "teredo", "isatap", "6to4", "ip-https", "bluetooth", "wi-fi direct",
-        "microsoft kernel debug", "wan miniport (network monitor)"
+        "microsoft kernel debug", "wan miniport (network monitor)", "hosted network"
     ];
 
     private static readonly HashSet<int> GenericProxyProbePorts =
     [
-        1080, 1081, 1082, 1088, 1089, 2080, 2081, 2334, 7890, 7891, 7897,
-        8080, 8086, 8118, 8787, 9050, 9150, 10808, 10809, 10810, 12334,
+        1080, 1081, 1082, 1088, 1089, 2080, 2081, 2334, 3066, 3067, 7890, 7891, 7897,
+        8080, 8086, 8118, 8787, 9050, 9150, 10808, 10809, 10810, 10811, 10812, 12334,
         20170, 20171, 20172
     ];
 
@@ -108,144 +127,248 @@ public sealed class VpnDetectorService
         "node", "dotnet", "docker", "wsl", "sqlservr", "mysqld", "postgres"
     };
 
-    public async Task<IReadOnlyList<DetectedSource>> DetectSourcesAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<DetectedSource>> DetectSourcesAsync(bool showAllAdapters = false, CancellationToken ct = default)
     {
         var results = new List<DetectedSource>();
         var processes = Process.GetProcesses();
-        var pidPortMap = GetListeningTcpPortsByPid();
-        var activeAdapters = NetworkInterface.GetAllNetworkInterfaces()
-            .Where(n => n.OperationalStatus == OperationalStatus.Up
-                     && n.NetworkInterfaceType != NetworkInterfaceType.Loopback
-                     && !string.Equals(n.Name, TunBridgeService.TunAdapterName, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-
-        // 1. Universal VPN Adapter Scan (Known + Generic Virtual/Tunnel/PPP Adapters)
-        foreach (var nic in activeAdapters)
+        try
         {
-            if (!IsVpnOrTunnelAdapter(nic))
+            var pidPortMap = GetListeningTcpPortsByPid();
+            var activeAdapters = NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => (n.OperationalStatus == OperationalStatus.Up || n.OperationalStatus == OperationalStatus.Unknown)
+                         && n.NetworkInterfaceType != NetworkInterfaceType.Loopback
+                         && !string.Equals(n.Name, TunBridgeService.TunAdapterName, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            // 1. Universal VPN Adapter Scan (Known + Generic Virtual/Tunnel/PPP + Fake-IP + Optional All Adapters)
+            foreach (var nic in activeAdapters)
             {
-                continue;
+                var ipv4 = GetAdapterIPv4(nic);
+                if (ipv4 is null)
+                {
+                    continue;
+                }
+
+                bool isVpnLike = IsVpnOrTunnelAdapter(nic, ipv4);
+                if (!showAllAdapters && !isVpnLike)
+                {
+                    continue;
+                }
+
+                var matchedProc = FindMatchingProcessForAdapter(nic, processes);
+                var friendlyName = ResolveFriendlyAdapterName(nic, matchedProc);
+                var icon = matchedProc.ExePath is not null ? ExtractIconImageSource(matchedProc.ExePath) : null;
+                var label = isVpnLike ? "VPN Tunnel" : "Network Adapter";
+
+                results.Add(new DetectedSource
+                {
+                    Id = $"nic:{nic.Id}",
+                    FriendlyName = friendlyName,
+                    Subtitle = $"{label} · {nic.Name} ({ipv4})",
+                    Kind = SourceKind.VpnAdapter,
+                    AdapterId = nic.Id,
+                    AdapterName = nic.Name,
+                    AdapterIpAddress = ipv4.ToString(),
+                    ProcessId = matchedProc.Pid,
+                    ProcessName = matchedProc.ProcName,
+                    ExecutablePath = matchedProc.ExePath,
+                    AppIcon = icon
+                });
             }
 
-            var ipv4 = GetAdapterIPv4(nic);
-            if (ipv4 is null)
+            // 2. Windows Registry Active System Proxy (catches v2rayN, Clash, Hiddify, Psiphon, custom apps instantly!)
+            var seenProxyKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (regHost, regPort, regProto) in ReadWindowsSystemProxyEntries())
             {
-                continue;
+                if (!await IsLocalPortOpenAsync(regPort, 450, ct))
+                {
+                    continue;
+                }
+
+                var detectedProto = await ProbeProxyProtocolAsync(regPort, regProto, ct);
+                var finalProto = detectedProto == ProxyProtocol.None ? regProto : detectedProto;
+                var key = $"port:{regPort}";
+                if (!seenProxyKeys.Add(key))
+                {
+                    continue;
+                }
+
+                results.Add(new DetectedSource
+                {
+                    Id = $"sysproxy:{regPort}",
+                    FriendlyName = "Windows System Proxy",
+                    Subtitle = $"Active {finalProto.ToString().ToUpperInvariant()} Proxy · {regHost}:{regPort}",
+                    Kind = SourceKind.LocalProxy,
+                    ProxyProtocol = finalProto,
+                    ProxyPort = regPort
+                });
             }
 
-            var matchedProc = FindMatchingProcessForAdapter(nic, processes);
-            var friendlyName = ResolveFriendlyAdapterName(nic, matchedProc);
-            var icon = matchedProc.ExePath is not null ? ExtractIconImageSource(matchedProc.ExePath) : null;
-
-            results.Add(new DetectedSource
+            // 3. Universal Local Proxy Scan (IPv4 + IPv6 listeners, Known Clients + Generic Proxy Port Listeners)
+            foreach (var proc in processes)
             {
-                Id = $"nic:{nic.Id}",
-                FriendlyName = friendlyName,
-                Subtitle = $"VPN Tunnel · {nic.Name} ({ipv4})",
-                Kind = SourceKind.VpnAdapter,
-                AdapterId = nic.Id,
-                AdapterName = nic.Name,
-                AdapterIpAddress = ipv4.ToString(),
-                ProcessId = matchedProc.Pid,
-                ProcessName = matchedProc.ProcName,
-                ExecutablePath = matchedProc.ExePath,
-                AppIcon = icon
-            });
-        }
+                ct.ThrowIfCancellationRequested();
+                string procName;
+                int pid;
+                try
+                {
+                    procName = proc.ProcessName;
+                    pid = proc.Id;
+                }
+                catch
+                {
+                    continue;
+                }
 
-        // 2. Universal Local Proxy Scan (Known Clients + Generic Proxy Port Listeners)
-        var seenProxyKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var proc in processes)
-        {
-            ct.ThrowIfCancellationRequested();
-            string procName;
-            try
-            {
-                procName = proc.ProcessName;
-            }
-            catch
-            {
-                continue;
-            }
+                if (ExcludedNonProxyProcesses.Contains(procName))
+                {
+                    continue;
+                }
 
-            if (ExcludedNonProxyProcesses.Contains(procName))
-            {
-                continue;
-            }
+                var sig = KnownClients.FirstOrDefault(k =>
+                    k.IsLocalProxy && procName.Contains(k.ProcessKey, StringComparison.OrdinalIgnoreCase));
 
-            var sig = KnownClients.FirstOrDefault(k =>
-                k.IsLocalProxy && procName.Contains(k.ProcessKey, StringComparison.OrdinalIgnoreCase));
+                var openPorts = pidPortMap.TryGetValue(pid, out var ports) ? ports : [];
+                int listeningPort = 0;
 
-            var openPorts = pidPortMap.TryGetValue(proc.Id, out var ports) ? ports : [];
-            int listeningPort = 0;
+                if (sig is not null)
+                {
+                    listeningPort = openPorts
+                        .Where(p => p is > 1023 and < 65535)
+                        .OrderByDescending(p => sig.DefaultPorts.Contains(p))
+                        .FirstOrDefault();
 
-            if (sig is not null)
-            {
-                listeningPort = openPorts
-                    .Where(p => p is > 1024 and < 65535)
-                    .OrderByDescending(p => sig.DefaultPorts.Contains(p))
-                    .FirstOrDefault();
+                    if (listeningPort == 0)
+                    {
+                        listeningPort = await FindOpenLocalPortAsync(sig.DefaultPorts, ct);
+                    }
+                }
+                else
+                {
+                    listeningPort = openPorts.FirstOrDefault(p => GenericProxyProbePorts.Contains(p));
+                }
 
                 if (listeningPort == 0)
                 {
-                    listeningPort = await FindOpenLocalPortAsync(sig.DefaultPorts, ct);
+                    continue;
+                }
+
+                var portKey = $"port:{listeningPort}";
+                if (seenProxyKeys.Contains(portKey))
+                {
+                    // Upgrade existing System Proxy entry with real app name & icon if this process owns it
+                    var existing = results.FirstOrDefault(r => r.Kind == SourceKind.LocalProxy && r.ProxyPort == listeningPort);
+                    if (existing is not null && existing.FriendlyName == "Windows System Proxy")
+                    {
+                        var upgradePath = TryGetMainModulePath(proc);
+                        results.Remove(existing);
+                        results.Add(new DetectedSource
+                        {
+                            Id = $"proxy:{pid}:{listeningPort}",
+                            FriendlyName = ResolveFriendlyProcessName(procName, upgradePath, sig?.FriendlyName ?? procName),
+                            Subtitle = $"Local {existing.ProxyProtocol.ToString().ToUpperInvariant()} Proxy · 127.0.0.1:{listeningPort}",
+                            Kind = SourceKind.LocalProxy,
+                            ProxyProtocol = existing.ProxyProtocol,
+                            ProcessId = pid,
+                            ProcessName = procName,
+                            ExecutablePath = upgradePath,
+                            ProxyPort = listeningPort,
+                            AppIcon = upgradePath is not null ? ExtractIconImageSource(upgradePath) : null
+                        });
+                    }
+                    continue;
+                }
+
+                var detectedProtocol = await ProbeProxyProtocolAsync(
+                    listeningPort,
+                    sig?.DefaultProtocol ?? ProxyProtocol.None,
+                    ct);
+
+                if (sig is null && detectedProtocol == ProxyProtocol.None)
+                {
+                    continue;
+                }
+
+                seenProxyKeys.Add(portKey);
+                var exePath = TryGetMainModulePath(proc);
+                var friendly = ResolveFriendlyProcessName(procName, exePath, sig?.FriendlyName ?? procName);
+                var finalProtocol = detectedProtocol == ProxyProtocol.None ? ProxyProtocol.Socks5 : detectedProtocol;
+
+                results.Add(new DetectedSource
+                {
+                    Id = $"proxy:{pid}:{listeningPort}",
+                    FriendlyName = friendly,
+                    Subtitle = $"Local {finalProtocol.ToString().ToUpperInvariant()} Proxy · 127.0.0.1:{listeningPort}",
+                    Kind = SourceKind.LocalProxy,
+                    ProxyProtocol = finalProtocol,
+                    ProcessId = pid,
+                    ProcessName = procName,
+                    ExecutablePath = exePath,
+                    ProxyPort = listeningPort,
+                    AppIcon = exePath is not null ? ExtractIconImageSource(exePath) : null
+                });
+            }
+
+            // 4. Fallback probe on common proxy ports even if PID table missed them (e.g., protected service)
+            if (!results.Any(r => r.Kind == SourceKind.LocalProxy))
+            {
+                int[] commonPorts = [10808, 10809, 2080, 7890, 7897, 12334, 1080, 8086, 9050];
+                foreach (var port in commonPorts)
+                {
+                    if (seenProxyKeys.Contains($"port:{port}")) continue;
+                    if (!await IsLocalPortOpenAsync(port, 300, ct)) continue;
+
+                    var proto = await ProbeProxyProtocolAsync(port, ProxyProtocol.None, ct);
+                    if (proto == ProxyProtocol.None) continue;
+
+                    seenProxyKeys.Add($"port:{port}");
+                    results.Add(new DetectedSource
+                    {
+                        Id = $"portproxy:{port}",
+                        FriendlyName = $"Local Proxy (:{port})",
+                        Subtitle = $"Local {proto.ToString().ToUpperInvariant()} Proxy · 127.0.0.1:{port}",
+                        Kind = SourceKind.LocalProxy,
+                        ProxyProtocol = proto,
+                        ProxyPort = port
+                    });
                 }
             }
-            else
-            {
-                // Generic proxy discovery: check if ANY unknown app is listening on common proxy ports
-                listeningPort = openPorts.FirstOrDefault(p => GenericProxyProbePorts.Contains(p));
-            }
 
-            if (listeningPort == 0)
-            {
-                continue;
-            }
+            // 5. Run real TCP/HTTP + UDP/NAT probes in parallel
+            await Task.WhenAll(results.Select(source => VerifySourceConnectivityAsync(source, ct)));
 
-            var detectedProtocol = await ProbeProxyProtocolAsync(
-                listeningPort,
-                sig?.DefaultProtocol ?? ProxyProtocol.None,
-                ct);
-
-            // For unknown processes, require confirmed SOCKS5 or HTTP proxy handshake
-            if (sig is null && detectedProtocol == ProxyProtocol.None)
-            {
-                continue;
-            }
-
-            var exePath = TryGetMainModulePath(proc);
-            var friendly = ResolveFriendlyProcessName(procName, exePath, sig?.FriendlyName ?? procName);
-            var dedupKey = $"{friendly}:{listeningPort}";
-            if (!seenProxyKeys.Add(dedupKey))
-            {
-                continue;
-            }
-
-            var finalProtocol = detectedProtocol == ProxyProtocol.None ? ProxyProtocol.Socks5 : detectedProtocol;
-            results.Add(new DetectedSource
-            {
-                Id = $"proxy:{proc.Id}:{listeningPort}",
-                FriendlyName = friendly,
-                Subtitle = $"Local {finalProtocol.ToString().ToUpperInvariant()} Proxy · 127.0.0.1:{listeningPort}",
-                Kind = SourceKind.LocalProxy,
-                ProxyProtocol = finalProtocol,
-                ProcessId = proc.Id,
-                ProcessName = procName,
-                ExecutablePath = exePath,
-                ProxyPort = listeningPort,
-                AppIcon = exePath is not null ? ExtractIconImageSource(exePath) : null
-            });
+            return results
+                .OrderByDescending(s => s.IsVerified)
+                .ThenByDescending(s => s.IsUdpSupported)
+                .ThenBy(s => s.Kind)
+                .ThenBy(s => s.FriendlyName, StringComparer.OrdinalIgnoreCase)
+                .ToList();
         }
+        finally
+        {
+            foreach (var p in processes)
+            {
+                p.Dispose();
+            }
+        }
+    }
 
-        // 3. Run real TCP/HTTP + UDP/NAT probes in parallel
-        await Task.WhenAll(results.Select(source => VerifySourceConnectivityAsync(source, ct)));
+    public async Task<DetectedSource> CreateAndVerifyManualProxyAsync(int port, CancellationToken ct = default)
+    {
+        var proto = await ProbeProxyProtocolAsync(port, ProxyProtocol.Socks5, ct);
+        if (proto == ProxyProtocol.None) proto = ProxyProtocol.Socks5;
 
-        return results
-            .OrderByDescending(s => s.IsVerified)
-            .ThenByDescending(s => s.IsUdpSupported)
-            .ThenBy(s => s.Kind)
-            .ThenBy(s => s.FriendlyName, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        var source = new DetectedSource
+        {
+            Id = $"manual:{port}",
+            FriendlyName = $"Manual Proxy (:{port})",
+            Subtitle = $"Local {proto.ToString().ToUpperInvariant()} Proxy · 127.0.0.1:{port}",
+            Kind = SourceKind.LocalProxy,
+            ProxyProtocol = proto,
+            ProxyPort = port
+        };
+        await VerifySourceConnectivityAsync(source, ct);
+        return source;
     }
 
     public async Task<bool> VerifySourceConnectivityAsync(DetectedSource source, CancellationToken ct = default)
@@ -334,7 +457,7 @@ public sealed class VpnDetectorService
         {
             var nic = NetworkInterface.GetAllNetworkInterfaces()
                 .FirstOrDefault(n => string.Equals(n.Id, source.AdapterId, StringComparison.OrdinalIgnoreCase));
-            return nic is not null && nic.OperationalStatus == OperationalStatus.Up;
+            return nic is not null && (nic.OperationalStatus == OperationalStatus.Up || nic.OperationalStatus == OperationalStatus.Unknown);
         }
 
         if (source.Kind == SourceKind.LocalProxy && source.ProxyPort is int port)
@@ -375,7 +498,7 @@ public sealed class VpnDetectorService
                      or NetworkInterfaceType.GigabitEthernet
                      or NetworkInterfaceType.FastEthernetT
                      or NetworkInterfaceType.FastEthernetFx)
-            .Where(n => !IsVpnOrTunnelAdapter(n)
+            .Where(n => !IsVpnOrTunnelAdapter(n, GetAdapterIPv4(n))
                      && !ExcludedVirtualAdapters.Any(ex => n.Description.Contains(ex, StringComparison.OrdinalIgnoreCase))
                      && !string.Equals(n.Name, TunBridgeService.TunAdapterName, StringComparison.OrdinalIgnoreCase))
             .Select(n => new EthernetAdapterOption
@@ -391,7 +514,58 @@ public sealed class VpnDetectorService
             .ToList();
     }
 
-    private static bool IsVpnOrTunnelAdapter(NetworkInterface nic)
+    private static List<(string Host, int Port, ProxyProtocol Protocol)> ReadWindowsSystemProxyEntries()
+    {
+        var list = new List<(string, int, ProxyProtocol)>();
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Internet Settings");
+            if (key is null) return list;
+
+            var enabled = key.GetValue("ProxyEnable");
+            if (enabled is not int flag || flag == 0) return list;
+
+            var server = key.GetValue("ProxyServer")?.ToString()?.Trim();
+            if (string.IsNullOrWhiteSpace(server)) return list;
+
+            // Handles both "127.0.0.1:10809" and "http=127.0.0.1:7890;socks=127.0.0.1:7891"
+            foreach (var rawPart in server.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var proto = ProxyProtocol.Http;
+                var addr = rawPart;
+                if (rawPart.Contains('='))
+                {
+                    var kv = rawPart.Split('=', 2);
+                    var keyName = kv[0].Trim().ToLowerInvariant();
+                    addr = kv[1].Trim();
+                    if (keyName.Contains("socks")) proto = ProxyProtocol.Socks5;
+                }
+
+                addr = addr.Replace("http://", "", StringComparison.OrdinalIgnoreCase)
+                           .Replace("https://", "", StringComparison.OrdinalIgnoreCase)
+                           .Replace("socks5://", "", StringComparison.OrdinalIgnoreCase)
+                           .Replace("socks://", "", StringComparison.OrdinalIgnoreCase);
+
+                var colonIdx = addr.LastIndexOf(':');
+                if (colonIdx <= 0) continue;
+
+                var host = addr[..colonIdx].Trim('[', ']');
+                if (!int.TryParse(addr[(colonIdx + 1)..], out var port) || port is <= 0 or > 65535) continue;
+
+                if (host is "127.0.0.1" or "localhost" or "::1" or "0.0.0.0")
+                {
+                    list.Add(("127.0.0.1", port, proto));
+                }
+            }
+        }
+        catch
+        {
+            // Ignore registry access failures
+        }
+        return list;
+    }
+
+    private static bool IsVpnOrTunnelAdapter(NetworkInterface nic, IPAddress? ipv4)
     {
         var combined = $"{nic.Name} {nic.Description}";
         if (ExcludedVirtualAdapters.Any(ex => combined.Contains(ex, StringComparison.OrdinalIgnoreCase)))
@@ -399,15 +573,30 @@ public sealed class VpnDetectorService
             return false;
         }
 
-        if (nic.NetworkInterfaceType is NetworkInterfaceType.Ppp or NetworkInterfaceType.Tunnel)
+        // Standard Windows VPN/tunnel/PPP/virtual adapter types (23=PPP, 53=PropVirtual, 131=Tunnel)
+        if (nic.NetworkInterfaceType is NetworkInterfaceType.Ppp
+            or NetworkInterfaceType.Tunnel
+            or NetworkInterfaceType.Unknown
+            or (NetworkInterfaceType)23
+            or (NetworkInterfaceType)53
+            or (NetworkInterfaceType)131)
         {
             return true;
         }
 
-        // Generic virtual adapter type (IfType 53 / Unknown) that isn't physical Wi-Fi or Ethernet
-        if (nic.NetworkInterfaceType is NetworkInterfaceType.Unknown or (NetworkInterfaceType)53)
+        // Detect Fake-IP (198.18.0.0/15 used by Clash/Mihomo/sing-box/Hiddify/v2rayN TUN)
+        // and CGNAT (100.64.0.0/10 used by Tailscale/WARP/WireGuard providers)
+        if (ipv4 is not null)
         {
-            return true;
+            var bytes = ipv4.GetAddressBytes();
+            if (bytes[0] == 198 && (bytes[1] == 18 || bytes[1] == 19))
+            {
+                return true;
+            }
+            if (bytes[0] == 100 && bytes[1] is >= 64 and <= 127)
+            {
+                return true;
+            }
         }
 
         return VpnAdapterKeywords.Any(kw => combined.Contains(kw, StringComparison.OrdinalIgnoreCase));
@@ -440,24 +629,23 @@ public sealed class VpnDetectorService
     {
         try
         {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(1200);
             using var tcp = new TcpClient();
-            await tcp.ConnectAsync(IPAddress.Loopback, port, ct);
+            await tcp.ConnectAsync(IPAddress.Loopback, port, timeoutCts.Token);
             var stream = tcp.GetStream();
-            stream.ReadTimeout = 1200;
-            stream.WriteTimeout = 1200;
 
-            await stream.WriteAsync(new byte[] { 0x05, 0x01, 0x00 }, ct);
+            await stream.WriteAsync(new byte[] { 0x05, 0x01, 0x00 }, timeoutCts.Token);
             var authResp = new byte[2];
-            if (await stream.ReadAsync(authResp, ct) < 2 || authResp[0] != 0x05 || authResp[1] != 0x00)
+            if (await stream.ReadAsync(authResp, timeoutCts.Token) < 2 || authResp[0] != 0x05 || authResp[1] != 0x00)
             {
                 return false;
             }
 
-            // SOCKS5 UDP ASSOCIATE request: VER=5, CMD=3 (UDP ASSOCIATE), RSV=0, ATYP=1, 0.0.0.0:0
             byte[] udpAssocReq = [0x05, 0x03, 0x00, 0x01, 0, 0, 0, 0, 0, 0];
-            await stream.WriteAsync(udpAssocReq, ct);
+            await stream.WriteAsync(udpAssocReq, timeoutCts.Token);
             var reply = new byte[10];
-            int read = await stream.ReadAsync(reply, ct);
+            int read = await stream.ReadAsync(reply, timeoutCts.Token);
             return read >= 4 && reply[0] == 0x05 && reply[1] == 0x00;
         }
         catch
@@ -468,16 +656,13 @@ public sealed class VpnDetectorService
 
     private static byte[] BuildStunBindingRequest()
     {
-        // RFC 5389 STUN Binding Request (20 bytes)
         byte[] packet = new byte[20];
         packet[0] = 0x00;
-        packet[1] = 0x01; // Binding Request
-        packet[2] = 0x00;
-        packet[3] = 0x00; // Length = 0
+        packet[1] = 0x01;
         packet[4] = 0x21;
         packet[5] = 0x12;
         packet[6] = 0xA4;
-        packet[7] = 0x42; // Magic Cookie
+        packet[7] = 0x42;
         Random.Shared.NextBytes(packet.AsSpan(8, 12));
         return packet;
     }
@@ -551,6 +736,7 @@ public sealed class VpnDetectorService
         if (combined.Contains("sing", StringComparison.OrdinalIgnoreCase)) return "sing-box TUN";
         if (combined.Contains("clash", StringComparison.OrdinalIgnoreCase)) return "Clash TUN";
         if (combined.Contains("hiddify", StringComparison.OrdinalIgnoreCase)) return "Hiddify TUN";
+        if (combined.Contains("wintun", StringComparison.OrdinalIgnoreCase)) return $"VPN TUN ({nic.Name})";
         return nic.Name;
     }
 
@@ -623,22 +809,31 @@ public sealed class VpnDetectorService
         }
     }
 
+    private static async Task<bool> IsLocalPortOpenAsync(int port, int timeoutMs, CancellationToken ct)
+    {
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(timeoutMs);
+            using var tcp = new TcpClient();
+            await tcp.ConnectAsync(IPAddress.Loopback, port, timeoutCts.Token);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private static async Task<int> FindOpenLocalPortAsync(int[] candidatePorts, CancellationToken ct)
     {
         foreach (var port in candidatePorts)
         {
-            try
+            if (await IsLocalPortOpenAsync(port, 350, ct))
             {
-                using var tcp = new TcpClient();
-                await tcp.ConnectAsync(IPAddress.Loopback, port, ct);
                 return port;
             }
-            catch
-            {
-                // Port not open
-            }
         }
-
         return 0;
     }
 
@@ -646,14 +841,14 @@ public sealed class VpnDetectorService
     {
         try
         {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(600);
             using var tcp = new TcpClient();
-            await tcp.ConnectAsync(IPAddress.Loopback, port, ct);
+            await tcp.ConnectAsync(IPAddress.Loopback, port, timeoutCts.Token);
             var stream = tcp.GetStream();
-            stream.WriteTimeout = 800;
-            stream.ReadTimeout = 800;
-            await stream.WriteAsync(new byte[] { 0x05, 0x01, 0x00 }, ct);
+            await stream.WriteAsync(new byte[] { 0x05, 0x01, 0x00 }, timeoutCts.Token);
             var buf = new byte[2];
-            var read = await stream.ReadAsync(buf, ct);
+            var read = await stream.ReadAsync(buf, timeoutCts.Token);
             if (read == 2 && buf[0] == 0x05)
             {
                 return ProxyProtocol.Socks5;
@@ -666,13 +861,15 @@ public sealed class VpnDetectorService
 
         try
         {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(600);
             using var tcp = new TcpClient();
-            await tcp.ConnectAsync(IPAddress.Loopback, port, ct);
+            await tcp.ConnectAsync(IPAddress.Loopback, port, timeoutCts.Token);
             var stream = tcp.GetStream();
             var req = Encoding.ASCII.GetBytes("CONNECT 1.1.1.1:443 HTTP/1.1\r\nHost: 1.1.1.1:443\r\n\r\n");
-            await stream.WriteAsync(req, ct);
+            await stream.WriteAsync(req, timeoutCts.Token);
             var buf = new byte[16];
-            var read = await stream.ReadAsync(buf, ct);
+            var read = await stream.ReadAsync(buf, timeoutCts.Token);
             if (read > 4 && Encoding.ASCII.GetString(buf, 0, read).StartsWith("HTTP/", StringComparison.OrdinalIgnoreCase))
             {
                 return ProxyProtocol.Http;
@@ -689,12 +886,18 @@ public sealed class VpnDetectorService
     private static Dictionary<int, List<int>> GetListeningTcpPortsByPid()
     {
         var map = new Dictionary<int, List<int>>();
-        const int afInet = 2;
+        CollectListeningPorts(map, afInet: 2, isIpv6: false);   // IPv4
+        CollectListeningPorts(map, afInet: 23, isIpv6: true);   // IPv6 / dual-stack [::1]
+        return map;
+    }
+
+    private static void CollectListeningPorts(Dictionary<int, List<int>> map, int afInet, bool isIpv6)
+    {
         int bufferSize = 0;
         _ = GetExtendedTcpTable(IntPtr.Zero, ref bufferSize, true, afInet, TcpTableClass.TcpTableOwnerPidListener, 0);
         if (bufferSize <= 0)
         {
-            return map;
+            return;
         }
 
         var buffer = Marshal.AllocHGlobal(bufferSize);
@@ -702,31 +905,53 @@ public sealed class VpnDetectorService
         {
             if (GetExtendedTcpTable(buffer, ref bufferSize, true, afInet, TcpTableClass.TcpTableOwnerPidListener, 0) != 0)
             {
-                return map;
+                return;
             }
 
             int rowCount = Marshal.ReadInt32(buffer);
             IntPtr rowPtr = IntPtr.Add(buffer, 4);
-            int rowSize = Marshal.SizeOf<MibTcpRowOwnerPid>();
-            for (int i = 0; i < rowCount; i++)
+
+            if (!isIpv6)
             {
-                var row = Marshal.PtrToStructure<MibTcpRowOwnerPid>(rowPtr);
-                int port = ((row.localPort & 0xFF) << 8) | ((row.localPort >> 8) & 0xFF);
-                if (!map.TryGetValue(row.owningPid, out var list))
+                int rowSize = Marshal.SizeOf<MibTcpRowOwnerPid>();
+                for (int i = 0; i < rowCount; i++)
                 {
-                    list = [];
-                    map[row.owningPid] = list;
+                    var row = Marshal.PtrToStructure<MibTcpRowOwnerPid>(rowPtr);
+                    int port = ((row.localPort & 0xFF) << 8) | ((row.localPort >> 8) & 0xFF);
+                    AddPidPort(map, row.owningPid, port);
+                    rowPtr = IntPtr.Add(rowPtr, rowSize);
                 }
-                list.Add(port);
-                rowPtr = IntPtr.Add(rowPtr, rowSize);
+            }
+            else
+            {
+                int rowSize = Marshal.SizeOf<MibTcp6RowOwnerPid>();
+                for (int i = 0; i < rowCount; i++)
+                {
+                    var row = Marshal.PtrToStructure<MibTcp6RowOwnerPid>(rowPtr);
+                    int port = ((row.localPort & 0xFF) << 8) | ((row.localPort >> 8) & 0xFF);
+                    AddPidPort(map, row.owningPid, port);
+                    rowPtr = IntPtr.Add(rowPtr, rowSize);
+                }
             }
         }
         finally
         {
             Marshal.FreeHGlobal(buffer);
         }
+    }
 
-        return map;
+    private static void AddPidPort(Dictionary<int, List<int>> map, int pid, int port)
+    {
+        if (port <= 0) return;
+        if (!map.TryGetValue(pid, out var list))
+        {
+            list = [];
+            map[pid] = list;
+        }
+        if (!list.Contains(port))
+        {
+            list.Add(port);
+        }
     }
 
     private enum TcpTableClass
@@ -742,6 +967,21 @@ public sealed class VpnDetectorService
         public int localPort;
         public uint remoteAddr;
         public int remotePort;
+        public int owningPid;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MibTcp6RowOwnerPid
+    {
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 16)]
+        public byte[] localAddr;
+        public uint localScopeId;
+        public int localPort;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 16)]
+        public byte[] remoteAddr;
+        public uint remoteScopeId;
+        public int remotePort;
+        public uint state;
         public int owningPid;
     }
 

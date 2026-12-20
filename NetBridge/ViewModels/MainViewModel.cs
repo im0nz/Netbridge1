@@ -75,8 +75,10 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private ThemeAccentOption _selectedThemeAccent;
     [ObservableProperty] private string _hotspotSsid = "NetBridge_5G";
     [ObservableProperty] private string _hotspotPassword = "imonz1234";
-    [ObservableProperty] private string _customPrimaryDns = "10.202.10.10";
-    [ObservableProperty] private string _customSecondaryDns = "10.202.10.11";
+    [ObservableProperty] private string _customPrimaryDns = "1.1.1.1";
+    [ObservableProperty] private string _customSecondaryDns = "1.0.0.1";
+    [ObservableProperty] private bool _showAllAdapters;
+    [ObservableProperty] private string _manualProxyPortText = "";
     [ObservableProperty] private bool _consoleModeEnabled = true;
     [ObservableProperty] private bool _killSwitchEnabled = true;
     [ObservableProperty] private bool _ipv6LeakGuardEnabled = true;
@@ -257,6 +259,65 @@ public sealed partial class MainViewModel : ObservableObject
 
         await RefreshSourcesAsync();
         _ = CheckGitHubUpdatesSilentAsync();
+        StartIdleAutoScanLoop();
+    }
+
+    partial void OnShowAllAdaptersChanged(bool value)
+    {
+        if (CanEditConfig)
+        {
+            _ = RefreshSourcesAsync();
+        }
+    }
+
+    private void StartIdleAutoScanLoop()
+    {
+        _ = Task.Run(async () =>
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+            while (await timer.WaitForNextTickAsync())
+            {
+                if (SharingState == SharingState.Idle && !IsScanning && DetectedSources.Count == 0)
+                {
+                    await WpfApp.Current.Dispatcher.InvokeAsync(async () =>
+                    {
+                        if (SharingState == SharingState.Idle && !IsScanning && DetectedSources.Count == 0)
+                        {
+                            await RefreshSourcesAsync();
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    [RelayCommand]
+    private async Task AddManualProxyAsync()
+    {
+        if (!CanEditConfig) return;
+        if (!int.TryParse(ManualProxyPortText.Trim(), out int port) || port is <= 0 or > 65535)
+        {
+            StatusBannerText = "Enter a valid local proxy port (1 - 65535).";
+            return;
+        }
+
+        IsScanning = true;
+        try
+        {
+            var source = await _detector.CreateAndVerifyManualProxyAsync(port);
+            var existing = DetectedSources.FirstOrDefault(s => s.ProxyPort == port && s.Kind == SourceKind.LocalProxy);
+            if (existing is not null) DetectedSources.Remove(existing);
+            DetectedSources.Insert(0, source);
+            SelectedSource = source;
+            ManualProxyPortText = "";
+            StatusBannerText = source.IsVerified
+                ? $"{source.FriendlyName} verified ({source.LatencyMs} ms) — ready to share."
+                : $"{source.FriendlyName} added (probe failed: {source.VerificationDetail}).";
+        }
+        finally
+        {
+            IsScanning = false;
+        }
     }
 
     [RelayCommand]
@@ -267,7 +328,7 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             var prevSourceId = SelectedSource?.Id;
-            var sources = await _detector.DetectSourcesAsync();
+            var sources = await _detector.DetectSourcesAsync(ShowAllAdapters);
 
             DetectedSources.Clear();
             foreach (var s in sources) DetectedSources.Add(s);
@@ -576,7 +637,7 @@ public sealed partial class MainViewModel : ObservableObject
             byte r = accent?.R ?? 0;
             byte g = accent?.G ?? 230;
             byte b = accent?.B ?? 118;
-            var bytes = pngQr.GetGraphic(10, [r, g, b], [22, 27, 34]);
+            var bytes = pngQr.GetGraphic(16, [r, g, b], [22, 27, 34]);
 
             var bmp = new BitmapImage();
             bmp.BeginInit();

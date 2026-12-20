@@ -89,9 +89,10 @@ const DEMO_SOURCES: DemoSource[] = [
 ];
 
 const DNS_PRESETS = [
-  { id: 'radar', name: 'Radar Game', primary: '10.202.10.10', secondary: '10.202.10.11' },
   { id: 'electro', name: 'Electro', primary: '78.157.42.100', secondary: '78.157.42.101' },
+  { id: '403', name: '403.online', primary: '10.202.10.202', secondary: '10.202.10.102' },
   { id: 'shecan', name: 'Shecan', primary: '178.22.122.100', secondary: '185.51.200.2' },
+  { id: 'begzar', name: 'Begzar', primary: '185.55.225.25', secondary: '185.55.226.26' },
   { id: 'cloudflare', name: 'Cloudflare', primary: '1.1.1.1', secondary: '1.0.0.1' },
   { id: 'google', name: 'Google Public DNS', primary: '8.8.8.8', secondary: '8.8.4.4' },
   { id: 'custom', name: 'Custom DNS', primary: '', secondary: '' },
@@ -105,7 +106,7 @@ const LAN_ADAPTERS = [
 const COPY = {
   en: {
     byImonz: 'by imonz',
-    previewLabel: 'v1.0.0 · Simple & Advanced Modes · Dastkhat UI',
+    previewLabel: 'v1.0.2 · Simple & Advanced Modes · Dastkhat UI',
     modeSimple: 'Simple',
     modeAdvanced: 'Advanced',
     simpleHint: 'Simple Mode: Pick your VPN/Proxy, choose Wi-Fi or LAN, and click Start Sharing. Safe defaults (Kill-Switch & IPv6 Guard) stay active automatically.',
@@ -146,7 +147,7 @@ const COPY = {
   },
   fa: {
     byImonz: 'ساخته شده توسط imonz',
-    previewLabel: 'نسخه ۱.۰.۰ · حالت ساده و پیشرفته · فونت دستخط',
+    previewLabel: 'نسخه ۱.۰.۲ · حالت ساده و پیشرفته · فونت دستخط',
     modeSimple: 'ساده',
     modeAdvanced: 'پیشرفته',
     simpleHint: 'حالت ساده: فقط VPN یا پروکسی و روش اشتراک (وای‌فای یا کابل) را انتخاب کرده و دکمه شروع را بزنید؛ کیل‌سوئیچ و ضدنشت IPv6 به‌صورت خودکار فعال هستند.',
@@ -200,9 +201,9 @@ export function DashboardPreview() {
   const [ssid, setSsid] = useState('NetBridge_5G');
   const [password, setPassword] = useState('imonz1234');
   const [selectedLanId, setSelectedLanId] = useState('eth1');
-  const [dnsId, setDnsId] = useState('radar');
-  const [customDns1, setCustomDns1] = useState('10.202.10.10');
-  const [customDns2, setCustomDns2] = useState('10.202.10.11');
+  const [dnsId, setDnsId] = useState('electro');
+  const [customDns1, setCustomDns1] = useState('1.1.1.1');
+  const [customDns2, setCustomDns2] = useState('1.0.0.1');
 
   const [consoleMode, setConsoleMode] = useState(true);
   const [killSwitch, setKillSwitch] = useState(true);
@@ -435,7 +436,7 @@ export function DashboardPreview() {
                     setShareMode('hotspot');
                     setHotspotBand('5ghz');
                     setSsid('NetBridge_5G');
-                    setDnsId('radar');
+                    setDnsId('electro');
                     setConsoleMode(true);
                   } else {
                     setShareMode('lan');
@@ -445,7 +446,7 @@ export function DashboardPreview() {
                 }}
                 className="rounded-md border border-[#30363D] bg-[#0D1117] px-2.5 py-1 text-xs text-[#E6EDF3] focus:outline-none"
               >
-                <option value="gaming">PS5 / Gaming Hotspot (5 GHz · Radar DNS)</option>
+                <option value="gaming">PS5 / Gaming Hotspot (5 GHz · Electro DNS)</option>
                 <option value="lan-dev">Ethernet LAN Bridge (Shecan DNS)</option>
               </select>
               <button
@@ -652,7 +653,7 @@ export function DashboardPreview() {
                       src={qrDataUrl}
                       alt="Wi-Fi Hotspot QR Code"
                       referrerPolicy="no-referrer"
-                      className="h-[104px] w-[104px] rounded"
+                      className="h-[104px] w-[104px] rounded [image-rendering:pixelated]"
                     />
                   ) : (
                     <div className="h-[104px] w-[104px] rounded bg-[#161B22]" />

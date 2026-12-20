@@ -44,19 +44,19 @@ public sealed class HotspotAndIcsService
     [
         new SmartDnsPreset
         {
-            Id = "radar",
-            Name = "Radar Game",
-            PrimaryDns = "10.202.10.10",
-            SecondaryDns = "10.202.10.11",
-            Description = "Anti-sanction & low-ping gaming DNS"
-        },
-        new SmartDnsPreset
-        {
             Id = "electro",
             Name = "Electro",
             PrimaryDns = "78.157.42.100",
             SecondaryDns = "78.157.42.101",
-            Description = "Gaming & anti-sanction resolver"
+            Description = "Active gaming & anti-sanction DNS"
+        },
+        new SmartDnsPreset
+        {
+            Id = "403",
+            Name = "403.online",
+            PrimaryDns = "10.202.10.202",
+            SecondaryDns = "10.202.10.102",
+            Description = "Developer & anti-sanction resolver"
         },
         new SmartDnsPreset
         {
@@ -65,6 +65,14 @@ public sealed class HotspotAndIcsService
             PrimaryDns = "178.22.122.100",
             SecondaryDns = "185.51.200.2",
             Description = "Developer & sanction-bypass DNS"
+        },
+        new SmartDnsPreset
+        {
+            Id = "begzar",
+            Name = "Begzar",
+            PrimaryDns = "185.55.225.25",
+            SecondaryDns = "185.55.226.26",
+            Description = "Anti-sanction DNS resolver"
         },
         new SmartDnsPreset
         {
