@@ -45,18 +45,18 @@ public sealed class TunBridgeService : IAsyncDisposable
             RedirectStandardError = true
         };
 
-        // Use ArgumentList so adapter names with spaces or non-ASCII characters never break parsing
-        psi.ArgumentList.Add("-device");
+        // Use double-dash flags required by xjasonlyu/tun2socks v2.x (pflag) and ArgumentList for safe adapter names
+        psi.ArgumentList.Add("--device");
         psi.ArgumentList.Add($"tun://{TunAdapterName}");
-        psi.ArgumentList.Add("-proxy");
+        psi.ArgumentList.Add("--proxy");
         psi.ArgumentList.Add($"{scheme}://127.0.0.1:{port}");
         if (!string.IsNullOrWhiteSpace(physicalOutboundNic))
         {
-            psi.ArgumentList.Add("-interface");
+            psi.ArgumentList.Add("--interface");
             psi.ArgumentList.Add(physicalOutboundNic);
         }
-        psi.ArgumentList.Add("-loglevel");
-        psi.ArgumentList.Add("warning");
+        psi.ArgumentList.Add("--loglevel");
+        psi.ArgumentList.Add("warn");
 
         _tunProcess = Process.Start(psi)
             ?? throw new InvalidOperationException("[Wintun] Failed to start tun2socks.exe process.");
