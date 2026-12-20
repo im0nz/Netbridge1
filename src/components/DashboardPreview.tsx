@@ -106,7 +106,7 @@ const LAN_ADAPTERS = [
 const COPY = {
   en: {
     byImonz: 'by imonz',
-    previewLabel: 'v1.0.4 · Simple & Advanced Modes · Dastkhat UI',
+    previewLabel: 'v1.0.5 · Simple & Advanced Modes · Dastkhat UI',
     modeSimple: 'Simple',
     modeAdvanced: 'Advanced',
     simpleHint: 'Simple Mode: Pick your VPN/Proxy, choose Wi-Fi or LAN, and click Start Sharing. Safe defaults (Kill-Switch & IPv6 Guard) stay active automatically.',
@@ -147,7 +147,7 @@ const COPY = {
   },
   fa: {
     byImonz: 'ساخته شده توسط imonz',
-    previewLabel: 'نسخه ۱.۰.۴ · حالت ساده و پیشرفته · فونت دستخط',
+    previewLabel: 'نسخه ۱.۰.۵ · حالت ساده و پیشرفته · فونت دستخط',
     modeSimple: 'ساده',
     modeAdvanced: 'پیشرفته',
     simpleHint: 'حالت ساده: فقط VPN یا پروکسی و روش اشتراک (وای‌فای یا کابل) را انتخاب کرده و دکمه شروع را بزنید؛ کیل‌سوئیچ و ضدنشت IPv6 به‌صورت خودکار فعال هستند.',

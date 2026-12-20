@@ -937,37 +937,81 @@ public sealed class HotspotAndIcsService
         string? privateAdapterId,
         CancellationToken ct)
     {
-        Exception? lastEx = null;
-        for (int attempt = 1; attempt <= 2; attempt++)
+        var attemptErrors = new List<string>();
+        for (int attempt = 1; attempt <= 3; attempt++)
         {
             try
             {
+                EnsureWindowsServiceRunning("mpssvc");
                 EnsureWindowsServiceRunning("SharedAccess");
+                EnsureWindowsServiceRunning("icssvc");
+
+                if (attempt == 2)
+                {
+                    // Cleanly restart ICS service to clear stale COM bindings / 0x80040201 / 0x800706BA
+                    RestartWindowsService("SharedAccess");
+                    await Task.Delay(1200, ct);
+                }
+                else if (attempt == 3)
+                {
+                    // Re-register hnetcfg.dll only on final fallback and wait for RPC/HomeNet to settle
+                    await RunCommandAsync("regsvr32.exe", "/s hnetcfg.dll", ct);
+                    RestartWindowsService("SharedAccess");
+                    await Task.Delay(1500, ct);
+                }
+
+                bool reverseOrder = attempt >= 2;
+                bool skipGlobalDisable = attempt == 1;
+
                 await RunOnStaThreadAsync(() =>
                 {
-                    EnableIcsSharingCore(publicAdapterName, publicAdapterId, privateAdapterName, privateAdapterId);
+                    EnableIcsSharingCore(
+                        publicAdapterName,
+                        publicAdapterId,
+                        privateAdapterName,
+                        privateAdapterId,
+                        skipGlobalDisable,
+                        reverseOrder);
                 });
                 return;
             }
             catch (Exception ex)
             {
-                lastEx = ex;
-                if (attempt < 2)
+                var realEx = UnwrapException(ex);
+                var msg = FormatComError(realEx);
+                attemptErrors.Add($"Try{attempt}: {msg}");
+                if (attempt < 3)
                 {
-                    await Task.Delay(800, ct);
+                    await Task.Delay(700, ct);
                 }
             }
         }
 
-        var hresult = lastEx is COMException comEx ? $" (HRESULT 0x{comEx.HResult:X8})" : "";
-        throw new InvalidOperationException($"[ICS] Failed to bridge '{publicAdapterName}' -> '{privateAdapterName}'{hresult}: {lastEx?.Message}", lastEx);
+        var detail = string.Join(" | ", attemptErrors.Distinct(StringComparer.Ordinal));
+        var hint = detail.Contains("0x80040201", StringComparison.OrdinalIgnoreCase)
+            ? " (Windows ICS needs one-time init: open ncpa.cpl -> VPN Properties -> Sharing -> enable & OK once, or restart Windows.)"
+            : "";
+
+        throw new InvalidOperationException($"[ICS] Failed to bridge '{publicAdapterName}' -> '{privateAdapterName}': {detail}{hint}");
+    }
+
+    private static Exception UnwrapException(Exception ex)
+    {
+        var current = ex;
+        while (current is TargetInvocationException tie && tie.InnerException is not null)
+        {
+            current = tie.InnerException;
+        }
+        return current;
     }
 
     private static void EnableIcsSharingCore(
         string publicAdapterName,
         string? publicAdapterId,
         string privateAdapterName,
-        string? privateAdapterId)
+        string? privateAdapterId,
+        bool skipGlobalDisable,
+        bool reverseOrder)
     {
         var sharingType = Type.GetTypeFromProgID("HNetCfg.HNetShare")
             ?? throw new PlatformNotSupportedException("Windows ICS (HNetCfg.HNetShare) COM component is unavailable.");
@@ -975,70 +1019,148 @@ public sealed class HotspotAndIcsService
         var manager = Activator.CreateInstance(sharingType)
             ?? throw new InvalidOperationException("Failed to instantiate HNetCfg.HNetShare COM object.");
 
+        object? enumConnections = null;
+        object? publicConfig = null;
+        object? privateConfig = null;
         try
         {
-            DisableAllIcsSharingInternal(manager);
-            Thread.Sleep(400);
+            if (!skipGlobalDisable)
+            {
+                DisableAllIcsSharingInternal(manager);
+                Thread.Sleep(500);
+            }
 
-            object? publicConfig = null;
-            object? privateConfig = null;
-
-            var enumConnections = GetComProperty(manager, "EnumEveryConnection");
+            enumConnections = GetComProperty(manager, "EnumEveryConnection");
             if (enumConnections is not System.Collections.IEnumerable enumerable)
             {
-                throw new InvalidOperationException("ICS EnumEveryConnection returned null.");
+                throw new InvalidOperationException("[Enum] ICS EnumEveryConnection returned null.");
             }
 
             foreach (var conn in enumerable)
             {
                 if (conn is null) continue;
-                var props = GetComIndexedProperty(manager, "NetConnectionProps", conn);
-                if (props is null) continue;
-
-                var connGuid = GetComProperty(props, "Guid")?.ToString();
-                var connName = GetComProperty(props, "Name")?.ToString();
-
-                bool isPublic = IsAdapterMatch(connGuid, connName, publicAdapterId, publicAdapterName);
-                bool isPrivate = IsAdapterMatch(connGuid, connName, privateAdapterId, privateAdapterName);
-
-                if (isPublic)
+                object? props = null;
+                bool matched = false;
+                try
                 {
-                    publicConfig = GetComIndexedProperty(manager, "INetSharingConfigurationForINetConnection", conn);
+                    props = GetComIndexedProperty(manager, "NetConnectionProps", conn);
+                    if (props is null) continue;
+
+                    var connGuid = GetComProperty(props, "Guid")?.ToString();
+                    var connName = GetComProperty(props, "Name")?.ToString();
+
+                    bool isPublic = IsAdapterMatch(connGuid, connName, publicAdapterId, publicAdapterName);
+                    bool isPrivate = IsAdapterMatch(connGuid, connName, privateAdapterId, privateAdapterName);
+
+                    if (isPublic && publicConfig is null)
+                    {
+                        publicConfig = GetComIndexedProperty(manager, "INetSharingConfigurationForINetConnection", conn);
+                        matched = true;
+                    }
+                    else if (isPrivate && privateConfig is null)
+                    {
+                        privateConfig = GetComIndexedProperty(manager, "INetSharingConfigurationForINetConnection", conn);
+                        matched = true;
+                    }
                 }
-                else if (isPrivate)
+                finally
                 {
-                    privateConfig = GetComIndexedProperty(manager, "INetSharingConfigurationForINetConnection", conn);
-                }
-
-                if (Marshal.IsComObject(props))
-                {
-                    Marshal.ReleaseComObject(props);
+                    if (props is not null && Marshal.IsComObject(props))
+                    {
+                        Marshal.ReleaseComObject(props);
+                    }
+                    if (!matched && Marshal.IsComObject(conn))
+                    {
+                        Marshal.ReleaseComObject(conn);
+                    }
                 }
             }
 
             if (publicConfig is null)
             {
-                throw new InvalidOperationException($"ICS could not locate source adapter '{publicAdapterName}' ({publicAdapterId ?? "no-guid"}).");
+                throw new InvalidOperationException($"[Lookup] Source adapter '{publicAdapterName}' ({publicAdapterId ?? "no-guid"}) not found in ICS.");
             }
             if (privateConfig is null)
             {
-                throw new InvalidOperationException($"ICS could not locate destination adapter '{privateAdapterName}' ({privateAdapterId ?? "no-guid"}).");
+                throw new InvalidOperationException($"[Lookup] Destination adapter '{privateAdapterName}' ({privateAdapterId ?? "no-guid"}) not found in ICS.");
             }
 
-            // 0 = ICSSHARINGTYPE_PUBLIC, 1 = ICSSHARINGTYPE_PRIVATE
-            InvokeComMethod(publicConfig, "EnableSharing", 0);
-            Thread.Sleep(250);
-            InvokeComMethod(privateConfig, "EnableSharing", 1);
+            // If this exact pair is already enabled as Public (0) + Private (1), leave it running cleanly
+            if (IsSharingConfiguredAs(publicConfig, expectedType: 0) && IsSharingConfiguredAs(privateConfig, expectedType: 1))
+            {
+                return;
+            }
 
-            if (Marshal.IsComObject(publicConfig)) Marshal.ReleaseComObject(publicConfig);
-            if (Marshal.IsComObject(privateConfig)) Marshal.ReleaseComObject(privateConfig);
+            // Clear any conflicting sharing state on just the target pair before enabling
+            TryDisableSharingOn(publicConfig);
+            TryDisableSharingOn(privateConfig);
+            Thread.Sleep(300);
+
+            // 0 = ICSSHARINGTYPE_PUBLIC, 1 = ICSSHARINGTYPE_PRIVATE
+            if (!reverseOrder)
+            {
+                InvokeIcsStep(publicConfig, "EnablePublic", "EnableSharing", 0);
+                Thread.Sleep(350);
+                InvokeIcsStep(privateConfig, "EnablePrivate", "EnableSharing", 1);
+            }
+            else
+            {
+                InvokeIcsStep(privateConfig, "EnablePrivate", "EnableSharing", 1);
+                Thread.Sleep(350);
+                InvokeIcsStep(publicConfig, "EnablePublic", "EnableSharing", 0);
+            }
         }
         finally
         {
-            if (Marshal.IsComObject(manager))
+            if (publicConfig is not null && Marshal.IsComObject(publicConfig)) Marshal.ReleaseComObject(publicConfig);
+            if (privateConfig is not null && Marshal.IsComObject(privateConfig)) Marshal.ReleaseComObject(privateConfig);
+            if (enumConnections is not null && Marshal.IsComObject(enumConnections)) Marshal.ReleaseComObject(enumConnections);
+            if (Marshal.IsComObject(manager)) Marshal.ReleaseComObject(manager);
+        }
+    }
+
+    private static bool IsSharingConfiguredAs(object config, int expectedType)
+    {
+        try
+        {
+            var enabled = GetComProperty(config, "SharingEnabled");
+            if (enabled is not true) return false;
+
+            var typeObj = GetComProperty(config, "SharingConnectionType");
+            if (typeObj is null) return false;
+            return Convert.ToInt32(typeObj) == expectedType;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void TryDisableSharingOn(object config)
+    {
+        try
+        {
+            if (GetComProperty(config, "SharingEnabled") is true)
             {
-                Marshal.ReleaseComObject(manager);
+                InvokeComMethod(config, "DisableSharing");
             }
+        }
+        catch
+        {
+            // Best-effort clear before re-enabling
+        }
+    }
+
+    private static void InvokeIcsStep(object comObj, string stage, string methodName, params object[] args)
+    {
+        try
+        {
+            InvokeComMethod(comObj, methodName, args);
+        }
+        catch (Exception ex)
+        {
+            var inner = UnwrapException(ex);
+            throw new InvalidOperationException($"[{stage}] {FormatComError(inner)}", inner);
         }
     }
 
@@ -1076,37 +1198,55 @@ public sealed class HotspotAndIcsService
 
     private static void DisableAllIcsSharingInternal(object manager)
     {
-        var enumConnections = GetComProperty(manager, "EnumEveryConnection");
-        if (enumConnections is not System.Collections.IEnumerable enumerable)
+        object? enumConnections = null;
+        try
         {
-            return;
-        }
-
-        foreach (var conn in enumerable)
-        {
-            if (conn is null) continue;
-            try
+            enumConnections = GetComProperty(manager, "EnumEveryConnection");
+            if (enumConnections is not System.Collections.IEnumerable enumerable)
             {
-                var cfg = GetComIndexedProperty(manager, "INetSharingConfigurationForINetConnection", conn);
-                if (cfg is null) continue;
+                return;
+            }
+
+            foreach (var conn in enumerable)
+            {
+                if (conn is null) continue;
                 try
                 {
-                    if (GetComProperty(cfg, "SharingEnabled") is bool enabled && enabled)
+                    var cfg = GetComIndexedProperty(manager, "INetSharingConfigurationForINetConnection", conn);
+                    if (cfg is null) continue;
+                    try
                     {
-                        InvokeComMethod(cfg, "DisableSharing");
+                        if (GetComProperty(cfg, "SharingEnabled") is true)
+                        {
+                            InvokeComMethod(cfg, "DisableSharing");
+                        }
                     }
+                    finally
+                    {
+                        if (Marshal.IsComObject(cfg))
+                        {
+                            Marshal.ReleaseComObject(cfg);
+                        }
+                    }
+                }
+                catch
+                {
+                    // Continue disabling remaining interfaces
                 }
                 finally
                 {
-                    if (Marshal.IsComObject(cfg))
+                    if (Marshal.IsComObject(conn))
                     {
-                        Marshal.ReleaseComObject(cfg);
+                        Marshal.ReleaseComObject(conn);
                     }
                 }
             }
-            catch
+        }
+        finally
+        {
+            if (enumConnections is not null && Marshal.IsComObject(enumConnections))
             {
-                // Continue disabling remaining interfaces
+                Marshal.ReleaseComObject(enumConnections);
             }
         }
     }
