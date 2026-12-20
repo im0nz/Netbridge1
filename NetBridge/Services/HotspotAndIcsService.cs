@@ -502,10 +502,18 @@ public sealed class HotspotAndIcsService
         var candidates = GetCandidateConnectionProfilesForHotspot();
         if (candidates.Count == 0)
         {
-            throw new InvalidOperationException("[Hotspot:Profile] No active internet connection profile found for Windows Mobile Hotspot.");
+            throw new InvalidOperationException("[Hotspot:Profile] No active network adapter profile found for Windows Mobile Hotspot. Connect Wi-Fi or Ethernet and try again.");
         }
 
-        Exception? lastError = null;
+        var attemptErrors = new List<string>();
+        var trimmedSsid = ssid.Trim();
+        var targetBand = band switch
+        {
+            HotspotBand.FiveGhz => TetheringWiFiBand.FiveGigahertz,
+            HotspotBand.TwoPointFourGhz => TetheringWiFiBand.TwoPointFourGigahertz,
+            _ => TetheringWiFiBand.Auto
+        };
+
         for (int attempt = 0; attempt < 2; attempt++)
         {
             if (attempt == 1)
@@ -518,19 +526,45 @@ public sealed class HotspotAndIcsService
 
             foreach (var profile in candidates)
             {
+                var pName = string.IsNullOrWhiteSpace(profile.ProfileName) ? "(unnamed)" : profile.ProfileName;
+
                 try
                 {
                     _tetheringManager = NetworkOperatorTetheringManager.CreateFromConnectionProfile(profile);
                 }
                 catch (Exception ex)
                 {
-                    lastError = new InvalidOperationException($"[Hotspot:CreateManager:{profile.ProfileName}] {ex.Message} (0x{ex.HResult:X8})", ex);
+                    attemptErrors.Add($"Create({pName}): {FormatComError(ex)}");
                     continue;
                 }
 
                 await WaitWhileInTransitionAsync(_tetheringManager, TimeSpan.FromSeconds(8), ct);
 
-                if (_tetheringManager.TetheringOperationalState == TetheringOperationalState.On)
+                // Inspect current AP configuration without letting a VPN-induced E_FAIL abort StartTetheringAsync
+                bool needsChange = true;
+                bool bandApplied = false;
+                bool canReadCurrent = false;
+                try
+                {
+                    var current = _tetheringManager.GetCurrentAccessPointConfiguration();
+                    canReadCurrent = true;
+                    bool needsBand = current.IsBandSupported(targetBand) && current.Band != targetBand;
+                    needsChange = !string.Equals(current.Ssid, trimmedSsid, StringComparison.Ordinal)
+                        || !string.Equals(current.Passphrase, password, StringComparison.Ordinal)
+                        || needsBand;
+                }
+                catch (Exception ex)
+                {
+                    attemptErrors.Add($"ReadCfg({pName}): {FormatComError(ex)}");
+                }
+
+                // If Hotspot is already running with the desired config, reuse it directly
+                if (_tetheringManager.TetheringOperationalState == TetheringOperationalState.On && !needsChange)
+                {
+                    return;
+                }
+
+                if (_tetheringManager.TetheringOperationalState == TetheringOperationalState.On && canReadCurrent && needsChange)
                 {
                     try
                     {
@@ -540,29 +574,14 @@ public sealed class HotspotAndIcsService
                     }
                     catch
                     {
-                        // Continue to configure/restart
+                        // Continue — we'll still attempt configure/start
                     }
                 }
 
-                var trimmedSsid = ssid.Trim();
-                var targetBand = band switch
+                // Try configuring SSID/password/band ONLY when needed; if Windows throws 0x80004005, fall back to starting with existing config
+                if (needsChange)
                 {
-                    HotspotBand.FiveGhz => TetheringWiFiBand.FiveGigahertz,
-                    HotspotBand.TwoPointFourGhz => TetheringWiFiBand.TwoPointFourGigahertz,
-                    _ => TetheringWiFiBand.Auto
-                };
-
-                // Configure AP ONLY if SSID, password, or band actually differ (avoids redundant 0x80004005 on Win11)
-                bool bandApplied = false;
-                try
-                {
-                    var current = _tetheringManager.GetCurrentAccessPointConfiguration();
-                    bool needsBand = current.IsBandSupported(targetBand) && current.Band != targetBand;
-                    bool needsChange = !string.Equals(current.Ssid, trimmedSsid, StringComparison.Ordinal)
-                        || !string.Equals(current.Passphrase, password, StringComparison.Ordinal)
-                        || needsBand;
-
-                    if (needsChange)
+                    try
                     {
                         var config = new NetworkOperatorTetheringAccessPointConfiguration
                         {
@@ -581,18 +600,17 @@ public sealed class HotspotAndIcsService
                         }
                         catch (COMException) when (bandApplied)
                         {
-                            // Retry without forcing a specific Wi-Fi band
                             config.Band = TetheringWiFiBand.Auto;
                             bandApplied = false;
                             await _tetheringManager.ConfigureAccessPointAsync(config).AsTask();
                         }
                         await Task.Delay(350, ct);
                     }
-                }
-                catch (Exception ex)
-                {
-                    lastError = new InvalidOperationException($"[Hotspot:Configure:{profile.ProfileName}] {ex.Message} (0x{ex.HResult:X8})", ex);
-                    continue;
+                    catch (Exception ex)
+                    {
+                        // Non-fatal: keep going and try StartTetheringAsync with the existing Hotspot profile
+                        attemptErrors.Add($"Config({pName}): {FormatComError(ex)}");
+                    }
                 }
 
                 await WaitWhileInTransitionAsync(_tetheringManager, TimeSpan.FromSeconds(8), ct);
@@ -608,14 +626,21 @@ public sealed class HotspotAndIcsService
 
                     if (result.Status != TetheringOperationStatus.Success && bandApplied)
                     {
-                        var fallbackConfig = new NetworkOperatorTetheringAccessPointConfiguration
+                        try
                         {
-                            Ssid = trimmedSsid,
-                            Passphrase = password,
-                            Band = TetheringWiFiBand.Auto
-                        };
-                        await _tetheringManager.ConfigureAccessPointAsync(fallbackConfig).AsTask();
-                        await Task.Delay(400, ct);
+                            var fallbackConfig = new NetworkOperatorTetheringAccessPointConfiguration
+                            {
+                                Ssid = trimmedSsid,
+                                Passphrase = password,
+                                Band = TetheringWiFiBand.Auto
+                            };
+                            await _tetheringManager.ConfigureAccessPointAsync(fallbackConfig).AsTask();
+                            await Task.Delay(400, ct);
+                        }
+                        catch
+                        {
+                            // Retry start anyway
+                        }
                         await WaitWhileInTransitionAsync(_tetheringManager, TimeSpan.FromSeconds(8), ct);
                         result = await _tetheringManager.StartTetheringAsync().AsTask();
                     }
@@ -639,31 +664,122 @@ public sealed class HotspotAndIcsService
                     var detail = string.IsNullOrWhiteSpace(result.AdditionalErrorMessage)
                         ? ""
                         : $" ({result.AdditionalErrorMessage})";
-                    lastError = new InvalidOperationException($"[Hotspot:Start:{profile.ProfileName}] Status={result.Status}{detail}");
+                    attemptErrors.Add($"Start({pName}): Status={result.Status}{detail}");
                 }
                 catch (Exception ex)
                 {
-                    lastError = new InvalidOperationException($"[Hotspot:Start:{profile.ProfileName}] {ex.Message} (0x{ex.HResult:X8})", ex);
+                    attemptErrors.Add($"Start({pName}): {FormatComError(ex)}");
                 }
             }
         }
 
-        throw lastError ?? new InvalidOperationException("[Hotspot] Failed to start Windows Mobile Hotspot on all available network profiles.");
+        var summary = attemptErrors.Count > 0
+            ? string.Join(" | ", attemptErrors.Distinct(StringComparer.Ordinal).Take(4))
+            : "No compatible adapter accepted Mobile Hotspot.";
+
+        throw new InvalidOperationException(
+            $"[Hotspot] Could not start Windows Mobile Hotspot. Make sure Wi-Fi is turned ON in Windows Settings. Details: {summary}");
+    }
+
+    private static string FormatComError(Exception ex)
+    {
+        var hex = $"0x{ex.HResult:X8}";
+        var msg = ex.Message.Trim();
+        return msg.Contains(hex, StringComparison.OrdinalIgnoreCase)
+            ? msg
+            : $"{msg} ({hex})";
     }
 
     private static List<ConnectionProfile> GetCandidateConnectionProfilesForHotspot()
     {
-        var all = NetworkInformation.GetConnectionProfiles()
-            .Where(p => p.GetNetworkConnectivityLevel() != NetworkConnectivityLevel.None)
-            .ToList();
-
-        bool IsCleanPhysical(ConnectionProfile p)
+        var allProfiles = NetworkInformation.GetConnectionProfiles().ToList();
+        var nicByGuid = new Dictionary<string, NetworkInterface>(StringComparer.OrdinalIgnoreCase);
+        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
         {
-            var name = p.ProfileName ?? "";
-            return !name.Contains(TunBridgeService.TunAdapterName, StringComparison.OrdinalIgnoreCase)
-                && !name.Contains("Wi-Fi Direct", StringComparison.OrdinalIgnoreCase)
-                && !name.Contains("Local Area Connection*", StringComparison.OrdinalIgnoreCase)
-                && (p.IsWlanConnectionProfile || p.NetworkAdapter?.IanaInterfaceType == 6);
+            var key = nic.Id.Trim('{', '}');
+            if (!string.IsNullOrWhiteSpace(key))
+            {
+                nicByGuid[key] = nic;
+            }
+        }
+
+        string[] virtualKeywords =
+        [
+            "wintun", "wireguard", "amnezia", "tap-windows", "tap-proton", "tap-nord",
+            "openvpn", "openconnect", "cisco", "anyconnect", "proton", "windscribe",
+            "nordlynx", "nordvpn", "mullvad", "expressvpn", "surfshark", "cyberghost",
+            "softether", "tailscale", "zerotier", "cloudflare", "warp", "outline",
+            "sing-tun", "sing-box", "nekobox", "clash", "mihomo", "hiddify", "vpn",
+            "hyper-v", "vethernet", "vmware", "virtualbox", "vbox", "loopback",
+            "teredo", "isatap", "6to4", "bluetooth", "wi-fi direct", "hosted network",
+            "local area connection*", "netbridge-tun", "kernel debug", "wan miniport",
+            "pptp", "l2tp", "sstp", "ikev2", "tun", "tap"
+        ];
+
+        NetworkInterface? GetMatchingNic(ConnectionProfile p)
+        {
+            try
+            {
+                var id = p.NetworkAdapter?.NetworkAdapterId.ToString("D");
+                if (!string.IsNullOrWhiteSpace(id) && nicByGuid.TryGetValue(id, out var nic))
+                {
+                    return nic;
+                }
+            }
+            catch
+            {
+                // Ignore adapter lookup errors
+            }
+            return null;
+        }
+
+        bool IsVirtualOrVpn(ConnectionProfile p)
+        {
+            var nic = GetMatchingNic(p);
+            var combined = $"{p.ProfileName} {nic?.Name} {nic?.Description}";
+            if (virtualKeywords.Any(kw => combined.Contains(kw, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+
+            if (nic is not null && nic.NetworkInterfaceType is NetworkInterfaceType.Ppp
+                or NetworkInterfaceType.Tunnel
+                or NetworkInterfaceType.Loopback
+                or NetworkInterfaceType.Unknown)
+            {
+                return true;
+            }
+
+            // OpenConnect-GUI & TAP/TUN adapters often have names like host_hexid while having IanaInterfaceType 53/131
+            var iana = p.NetworkAdapter?.IanaInterfaceType ?? 0;
+            if (iana is 23 or 53 or 131)
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        bool IsPhysicalUp(ConnectionProfile p)
+        {
+            if (IsVirtualOrVpn(p)) return false;
+            var nic = GetMatchingNic(p);
+            if (nic is not null && nic.OperationalStatus != OperationalStatus.Up)
+            {
+                return false;
+            }
+
+            if (p.IsWlanConnectionProfile) return true;
+            if (nic is not null && nic.NetworkInterfaceType is NetworkInterfaceType.Wireless80211
+                or NetworkInterfaceType.Ethernet
+                or NetworkInterfaceType.GigabitEthernet
+                or NetworkInterfaceType.FastEthernetT
+                or NetworkInterfaceType.FastEthernetFx)
+            {
+                return true;
+            }
+
+            return p.NetworkAdapter?.IanaInterfaceType is 6 or 71;
         }
 
         bool IsTetheringEnabled(ConnectionProfile p)
@@ -679,17 +795,50 @@ public sealed class HotspotAndIcsService
             }
         }
 
-        var ordered = new List<ConnectionProfile>();
-        var internet = NetworkInformation.GetInternetConnectionProfile();
+        bool HasConnectivity(ConnectionProfile p)
+        {
+            try
+            {
+                return p.GetNetworkConnectivityLevel() != NetworkConnectivityLevel.None;
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
-        foreach (var p in all.Where(p => IsCleanPhysical(p) && IsTetheringEnabled(p)))
-            ordered.Add(p);
-        foreach (var p in all.Where(p => IsCleanPhysical(p) && !ordered.Contains(p)))
-            ordered.Add(p);
-        if (internet is not null && !ordered.Any(x => x.ProfileName == internet.ProfileName))
-            ordered.Add(internet);
-        foreach (var p in all.Where(p => !ordered.Contains(p)))
-            ordered.Add(p);
+        var ordered = new List<ConnectionProfile>();
+        void AddUnique(IEnumerable<ConnectionProfile> items)
+        {
+            foreach (var item in items)
+            {
+                if (!ordered.Contains(item))
+                {
+                    ordered.Add(item);
+                }
+            }
+        }
+
+        // Priority 1: Real physical Wi-Fi/Ethernet adapter that is UP, has connectivity, and supports tethering
+        AddUnique(allProfiles.Where(p => IsPhysicalUp(p) && HasConnectivity(p) && IsTetheringEnabled(p)));
+        // Priority 2: Real physical Wi-Fi/Ethernet adapter that is UP and supports tethering (even if VPN masks connectivity)
+        AddUnique(allProfiles.Where(p => IsPhysicalUp(p) && IsTetheringEnabled(p)));
+        // Priority 3: Real physical Wi-Fi/Ethernet adapter that is UP (try even if capability query threw)
+        AddUnique(allProfiles.Where(p => IsPhysicalUp(p)));
+        // Priority 4: Any other non-virtual adapter with connectivity
+        AddUnique(allProfiles.Where(p => !IsVirtualOrVpn(p) && HasConnectivity(p)));
+
+        // Priority 5 (last resort only): Non-NetBridge-TUN internet/VPN profiles
+        var internet = NetworkInformation.GetInternetConnectionProfile();
+        if (internet is not null
+            && !(internet.ProfileName?.Contains(TunBridgeService.TunAdapterName, StringComparison.OrdinalIgnoreCase) ?? false))
+        {
+            AddUnique([internet]);
+        }
+
+        AddUnique(allProfiles.Where(p =>
+            HasConnectivity(p)
+            && !(p.ProfileName?.Contains(TunBridgeService.TunAdapterName, StringComparison.OrdinalIgnoreCase) ?? false)));
 
         return ordered;
     }
