@@ -124,7 +124,10 @@ public sealed class VpnDetectorService
     {
         "system", "idle", "svchost", "services", "lsass", "csrss", "wininit",
         "chrome", "msedge", "firefox", "brave", "opera", "code", "devenv",
-        "node", "dotnet", "docker", "wsl", "sqlservr", "mysqld", "postgres"
+        "node", "dotnet", "docker", "wsl", "sqlservr", "mysqld", "postgres",
+        "idman", "idm", "utorrent", "qbittorrent", "bittorrent", "fdm",
+        "jdownloader", "steam", "discord", "telegram", "spotify",
+        "epicgameslauncher", "battlenet"
     };
 
     public async Task<IReadOnlyList<DetectedSource>> DetectSourcesAsync(bool showAllAdapters = false, CancellationToken ct = default)
@@ -185,8 +188,13 @@ public sealed class VpnDetectorService
                     continue;
                 }
 
-                var detectedProto = await ProbeProxyProtocolAsync(regPort, regProto, ct);
-                var finalProto = detectedProto == ProxyProtocol.None ? regProto : detectedProto;
+                var detectedProto = await ProbeProxyProtocolAsync(regPort, ProxyProtocol.None, ct);
+                if (detectedProto == ProxyProtocol.None)
+                {
+                    continue;
+                }
+
+                var finalProto = detectedProto;
                 var key = $"port:{regPort}";
                 if (!seenProxyKeys.Add(key))
                 {
@@ -398,12 +406,12 @@ public sealed class VpnDetectorService
                 if (source.IsVerified)
                 {
                     source.IsUdpSupported = await ProbeUdpAdapterAsync(localIp, ct);
-                    source.UdpStatusLabel = source.IsUdpSupported ? "UDP OK" : "TCP Only";
-                    source.VerificationDetail = $"Verified · {source.LatencyMs} ms · {source.UdpStatusLabel}";
+                    source.UdpStatusLabel = source.IsUdpSupported ? "UDP" : "TCP";
+                    source.VerificationDetail = $"{source.LatencyMs} ms · {source.UdpStatusLabel}";
                 }
                 else
                 {
-                    source.VerificationDetail = $"Probe failed ({(int)resp.StatusCode})";
+                    source.VerificationDetail = $"HTTP {(int)resp.StatusCode}";
                 }
                 return source.IsVerified;
             }
@@ -427,27 +435,27 @@ public sealed class VpnDetectorService
                 {
                     source.IsUdpSupported = source.ProxyProtocol == ProxyProtocol.Socks5
                         && await ProbeSocks5UdpAssociateAsync(port, ct);
-                    source.UdpStatusLabel = source.IsUdpSupported ? "UDP OK" : "TCP Only";
-                    source.VerificationDetail = $"Verified · {source.LatencyMs} ms · {source.UdpStatusLabel}";
+                    source.UdpStatusLabel = source.IsUdpSupported ? "UDP" : "TCP";
+                    source.VerificationDetail = $"{source.LatencyMs} ms · {source.UdpStatusLabel}";
                 }
                 else
                 {
-                    source.VerificationDetail = $"Proxy probe failed ({(int)resp.StatusCode})";
+                    source.VerificationDetail = $"HTTP {(int)resp.StatusCode}";
                 }
                 return source.IsVerified;
             }
         }
-        catch (Exception ex)
+        catch
         {
             source.IsVerified = false;
             source.IsUdpSupported = false;
             source.LatencyMs = null;
-            source.VerificationDetail = $"No internet ({ex.GetType().Name})";
+            source.VerificationDetail = "Offline";
             return false;
         }
 
         source.IsVerified = false;
-        source.VerificationDetail = "Unreachable";
+        source.VerificationDetail = "Offline";
         return false;
     }
 

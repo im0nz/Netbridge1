@@ -34,6 +34,7 @@ public sealed class LocalizationService : ObservableObject
         ["SourceSubtitle"] = ("Select active tunnel or local SOCKS5/HTTP proxy", "تونل فعال یا پروکسی محلی SOCKS5/HTTP را انتخاب کنید"),
         ["Refresh"] = ("Refresh", "بروزرسانی"),
         ["DestTitle"] = ("2. Destination & Smart DNS", "۲. خروجی اشتراک و DNS هوشمند"),
+        ["DestTitleSimple"] = ("2. Destination", "۲. خروجی اشتراک"),
         ["DestSubtitle"] = ("Bridge via Wi-Fi Hotspot or Ethernet LAN cable", "اشتراک از طریق هات‌اسپات وای‌فای یا کابل شبکه LAN"),
         ["HotspotMode"] = ("Wi-Fi Hotspot", "هات‌اسپات وای‌فای"),
         ["LanMode"] = ("LAN Cable", "کابل شبکه (LAN)"),
@@ -67,10 +68,13 @@ public sealed class LocalizationService : ObservableObject
         ["NoVpnFound"] = ("No active VPN or local proxy detected. Connect your VPN/V2Ray and click Refresh.", "هیچ VPN یا پروکسی فعالی یافت نشد. ابتدا فیلترشکن را وصل کرده و بروزرسانی بزنید."),
         ["StoppedCleanly"] = ("Sharing stopped cleanly. Windows network restored.", "اشتراک‌گذاری متوقف شد و تنظیمات شبکه ویندوز به حالت اولیه بازگشت."),
         ["ShowAllAdapters"] = ("Show all network adapters", "نمایش همه کارت‌های شبکه"),
-        ["ManualProxyPlaceholder"] = ("Manual port (e.g. 10808)", "پورت دستی (مثلا 10808)"),
+        ["ManualProxyPlaceholder"] = ("Manual port, e.g. 10808", "پورت دستی، مثلا 10808"),
         ["AddProxy"] = ("Add", "افزودن"),
         ["CopyError"] = ("Copy Error", "کپی خطا"),
         ["Copied"] = ("Copied!", "کپی شد!"),
+        ["CheckingUpdates"] = ("Checking GitHub Releases...", "در حال بررسی نسخه‌های جدید..."),
+        ["UpToDate"] = ("Latest version installed", "آخرین نسخه نصب شده است"),
+        ["DownloadingUpdate"] = ("Downloading update", "در حال دانلود نسخه جدید"),
         ["LangToggle"] = ("FA", "EN")
     };
 

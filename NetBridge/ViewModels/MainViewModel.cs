@@ -107,10 +107,12 @@ public sealed partial class MainViewModel : ObservableObject
     public bool CanEditConfig => SharingState is SharingState.Idle or SharingState.Error;
     public IReadOnlyList<HotspotBand> HotspotBands { get; } = [HotspotBand.Auto, HotspotBand.FiveGhz, HotspotBand.TwoPointFourGhz];
     public string AppVersionLabel => $"v{GitHubUpdaterService.CurrentVersion.ToString(3)}";
+    public string DestCardTitle => IsAdvancedMode ? Loc["DestTitle"] : Loc["DestTitleSimple"];
 
     partial void OnIsAdvancedModeChanged(bool value)
     {
         OnPropertyChanged(nameof(IsSimpleMode));
+        OnPropertyChanged(nameof(DestCardTitle));
         PersistUiSettings();
     }
 
@@ -163,6 +165,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void ToggleLanguage()
     {
         Loc.ToggleLanguage();
+        OnPropertyChanged(nameof(DestCardTitle));
         UpdatePrimaryButtonText(SharingState);
         if (SharingState == SharingState.Idle)
         {
@@ -497,25 +500,47 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (IsDownloadingUpdate) return;
 
+        var repo = GitHubUpdaterService.ResolveRepository();
         if (_availableRelease is null)
         {
-            StatusBannerText = "Checking GitHub Releases (imonz/NetBridge)...";
-            await CheckGitHubUpdatesSilentAsync();
-            if (_availableRelease is null)
+            StatusBannerText = $"{Loc["CheckingUpdates"]} ({repo})";
+            var result = await _updaterService.CheckForUpdateDetailedAsync();
+            if (result.ErrorMessage is not null)
             {
-                StatusBannerText = $"You are on the latest version ({AppVersionLabel}).";
+                StatusBannerText = $"Update check failed: {result.ErrorMessage}";
+                return;
             }
-            return;
+
+            if (result.Release is null)
+            {
+                var remoteInfo = string.IsNullOrWhiteSpace(result.LatestFoundTag)
+                    ? ""
+                    : $" / remote: {result.LatestFoundTag}";
+                StatusBannerText = $"{Loc["UpToDate"]} ({AppVersionLabel}{remoteInfo} · {result.CheckedRepo})";
+                return;
+            }
+
+            _availableRelease = result.Release;
+            UpdateBadgeText = $"Update {result.Release.TagName}";
+            IsUpdateAvailable = true;
         }
 
         try
         {
             IsDownloadingUpdate = true;
-            StatusBannerText = $"Downloading {_availableRelease.TagName}...";
-            var progress = new Progress<double>(pct => UpdateProgressPercent = pct);
+            UpdateProgressPercent = 0;
+            StatusBannerText = $"{Loc["DownloadingUpdate"]} {_availableRelease.TagName}...";
+            var progress = new Progress<double>(pct =>
+            {
+                UpdateProgressPercent = pct;
+                StatusBannerText = $"{Loc["DownloadingUpdate"]} {_availableRelease.TagName}... {pct:F0}%";
+            });
             await _updaterService.DownloadAndApplyUpdateAsync(_availableRelease, progress);
 
-            await StopSharingInternalAsync();
+            if (SharingState is SharingState.Active or SharingState.KillSwitchTripped)
+            {
+                await StopSharingInternalAsync();
+            }
             WpfApp.Current.Shutdown();
         }
         catch (Exception ex)
@@ -555,11 +580,11 @@ public sealed partial class MainViewModel : ObservableObject
     {
         try
         {
-            var release = await _updaterService.CheckForUpdateAsync();
-            if (release is not null)
+            var result = await _updaterService.CheckForUpdateDetailedAsync();
+            if (result.Release is not null)
             {
-                _availableRelease = release;
-                UpdateBadgeText = $"Update {release.TagName}";
+                _availableRelease = result.Release;
+                UpdateBadgeText = $"Update {result.Release.TagName}";
                 IsUpdateAvailable = true;
             }
         }

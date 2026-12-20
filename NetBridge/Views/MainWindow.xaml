@@ -309,6 +309,8 @@
                                      IsEnabled="{Binding CanEditConfig}"
                                      Background="Transparent"
                                      BorderThickness="0"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     ScrollViewer.VerticalScrollBarVisibility="Auto"
                                      MinHeight="210"
                                      MaxHeight="270">
                                 <ListBox.ItemContainerStyle>
@@ -345,8 +347,6 @@
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="10" />
                                                 <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="10" />
-                                                <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
 
                                             <Grid Grid.Column="0" Width="34" Height="34" VerticalAlignment="Center">
@@ -363,29 +363,51 @@
                                                 </Border>
                                             </Grid>
 
-                                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding FriendlyName}" FontSize="13" FontWeight="SemiBold" Foreground="#F0F6FC" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Text="{Binding Subtitle}" FontSize="11.5" Foreground="{StaticResource MutedTextBrush}" FlowDirection="LeftToRight" TextTrimming="CharacterEllipsis" />
-                                            </StackPanel>
-
-                                            <StackPanel Grid.Column="4" VerticalAlignment="Center">
-                                                <Border Visibility="{Binding IsVerified, Converter={StaticResource BoolToVis}}"
-                                                        Background="{DynamicResource AccentDimBrush}"
-                                                        BorderBrush="{DynamicResource NeonGreenBrush}"
-                                                        BorderThickness="1"
-                                                        CornerRadius="6"
-                                                        Padding="8,3">
-                                                    <TextBlock Text="{Binding VerificationDetail}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource NeonGreenBrush}" FlowDirection="LeftToRight" />
-                                                </Border>
-                                                <Border Visibility="{Binding IsVerified, Converter={StaticResource InverseBoolToVis}}"
-                                                        Background="#2C1618"
-                                                        BorderBrush="{StaticResource DangerRedBrush}"
-                                                        BorderThickness="1"
-                                                        CornerRadius="6"
-                                                        Padding="8,3">
-                                                    <TextBlock Text="{Binding VerificationDetail}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource DangerRedBrush}" FlowDirection="LeftToRight" />
-                                                </Border>
-                                            </StackPanel>
+                                            <Grid Grid.Column="2" VerticalAlignment="Center">
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <Grid Grid.Row="0">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="8" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0"
+                                                               Text="{Binding FriendlyName}"
+                                                               FontSize="13"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="#F0F6FC"
+                                                               VerticalAlignment="Center"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <Grid Grid.Column="2" VerticalAlignment="Center">
+                                                        <Border Visibility="{Binding IsVerified, Converter={StaticResource BoolToVis}}"
+                                                                Background="{DynamicResource AccentDimBrush}"
+                                                                BorderBrush="{DynamicResource NeonGreenBrush}"
+                                                                BorderThickness="1"
+                                                                CornerRadius="5"
+                                                                Padding="7,2">
+                                                            <TextBlock Text="{Binding VerificationDetail}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource NeonGreenBrush}" FlowDirection="LeftToRight" />
+                                                        </Border>
+                                                        <Border Visibility="{Binding IsVerified, Converter={StaticResource InverseBoolToVis}}"
+                                                                Background="#2C1618"
+                                                                BorderBrush="{StaticResource DangerRedBrush}"
+                                                                BorderThickness="1"
+                                                                CornerRadius="5"
+                                                                Padding="7,2">
+                                                            <TextBlock Text="{Binding VerificationDetail}" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource DangerRedBrush}" FlowDirection="LeftToRight" />
+                                                        </Border>
+                                                    </Grid>
+                                                </Grid>
+                                                <TextBlock Grid.Row="1"
+                                                           Text="{Binding Subtitle}"
+                                                           FontSize="11"
+                                                           Foreground="{StaticResource MutedTextBrush}"
+                                                           FlowDirection="LeftToRight"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           Margin="0,3,0,0" />
+                                            </Grid>
                                         </Grid>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
@@ -408,7 +430,7 @@
                                     <ui:TextBox Grid.Column="0"
                                                 Text="{Binding ManualProxyPortText, UpdateSourceTrigger=PropertyChanged}"
                                                 IsEnabled="{Binding CanEditConfig}"
-                                                FlowDirection="LeftToRight"
+                                                FlowDirection="{Binding Loc.CurrentFlowDirection}"
                                                 FontSize="12"
                                                 PlaceholderText="{Binding Loc[ManualProxyPlaceholder]}" />
                                     <ui:Button Grid.Column="2"
@@ -439,7 +461,7 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding Loc[DestTitle]}" FontSize="15.5" FontWeight="SemiBold" Foreground="#F0F6FC" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding DestCardTitle}" FontSize="15.5" FontWeight="SemiBold" Foreground="#F0F6FC" TextWrapping="Wrap" />
                                     <TextBlock Text="{Binding Loc[DestSubtitle]}" FontSize="11.5" Foreground="{StaticResource MutedTextBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
 
@@ -647,11 +669,11 @@
                                            FontSize="12.5"
                                            TextWrapping="Wrap"
                                            FlowDirection="LeftToRight"
-                                           VerticalAlignment="Center"
-                                           TextAlignment="Center">
+                                           VerticalAlignment="Center">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
                                             <Setter Property="Foreground" Value="#C9D1D9" />
+                                            <Setter Property="TextAlignment" Value="Center" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsErrorState}" Value="True">
                                                     <Setter Property="Foreground" Value="#FFA198" />
