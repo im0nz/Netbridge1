@@ -101,7 +101,7 @@ public sealed class HotspotAndIcsService
         }
     ];
 
-    public async Task StartSharingAsync(
+    public async Task<string?> StartSharingAsync(
         DetectedSource source,
         ShareMode mode,
         HotspotBand hotspotBand,
@@ -117,6 +117,10 @@ public sealed class HotspotAndIcsService
     {
         await StopSharingAsync();
 
+        EnsureWindowsServiceRunning("EventSystem");
+        EnsureWindowsServiceRunning("Netman");
+        EnsureWindowsServiceRunning("NlaSvc");
+        EnsureWindowsServiceRunning("mpssvc");
         EnsureWindowsServiceRunning("SharedAccess");
         if (mode == ShareMode.Hotspot)
         {
@@ -184,7 +188,27 @@ public sealed class HotspotAndIcsService
         _lastPrivateAdapterName = privateAdapterName;
 
         // Enable Windows ICS between Public (VPN/TUN) and Private (Hotspot/LAN) via STA IDispatch
-        await EnableIcsSharingWithRetryAsync(publicAdapterName, publicAdapterId, privateAdapterName, privateAdapterId, ct);
+        Func<Task<(string, string)>>? restartHotspot = mode == ShareMode.Hotspot
+            ? async () =>
+            {
+                await StartWinRtHotspotAsync(ssid, password, hotspotBand, ct);
+                return await WaitForHotspotVirtualAdapterAsync(ct);
+            }
+            : null;
+
+        var icsResult = await EnableIcsSharingWithRetryAsync(
+            publicAdapterName,
+            publicAdapterId,
+            privateAdapterName,
+            privateAdapterId,
+            mode,
+            restartHotspot,
+            ct);
+
+        privateAdapterName = icsResult.PrivateAdapterName;
+        _currentState.PrivateAdapterName = privateAdapterName;
+        _lastPrivateAdapterName = privateAdapterName;
+        SaveCleanupState(_currentState);
 
         // Apply Smart DNS to the PUBLIC (VPN/TUN) adapter — non-fatal if a VPN driver blocks DNS edits
         try
@@ -234,6 +258,8 @@ public sealed class HotspotAndIcsService
         {
             // Non-fatal
         }
+
+        return icsResult.FallbackNote;
     }
 
     public async Task StopSharingAsync()
@@ -930,69 +956,97 @@ public sealed class HotspotAndIcsService
         throw new System.TimeoutException("[Hotspot] Timed out waiting for Microsoft Wi-Fi Direct Virtual Adapter (192.168.137.1) to come online.");
     }
 
-    private static async Task EnableIcsSharingWithRetryAsync(
+    private static async Task<(string PrivateAdapterName, string? FallbackNote)> EnableIcsSharingWithRetryAsync(
         string publicAdapterName,
         string? publicAdapterId,
         string privateAdapterName,
         string? privateAdapterId,
+        ShareMode mode,
+        Func<Task<(string Name, string Id)>>? restartHotspotAsync,
         CancellationToken ct)
     {
         var attemptErrors = new List<string>();
+        var currentPrivateName = privateAdapterName;
+        var currentPrivateId = privateAdapterId;
+
         for (int attempt = 1; attempt <= 3; attempt++)
         {
             try
             {
+                EnsureWindowsServiceRunning("EventSystem");
+                EnsureWindowsServiceRunning("Netman");
+                EnsureWindowsServiceRunning("NlaSvc");
                 EnsureWindowsServiceRunning("mpssvc");
                 EnsureWindowsServiceRunning("SharedAccess");
-                EnsureWindowsServiceRunning("icssvc");
-
-                if (attempt == 2)
+                if (mode == ShareMode.Hotspot)
                 {
-                    // Cleanly restart ICS service to clear stale COM bindings / 0x80040201 / 0x800706BA
-                    RestartWindowsService("SharedAccess");
-                    await Task.Delay(1200, ct);
+                    EnsureWindowsServiceRunning("icssvc");
                 }
-                else if (attempt == 3)
+
+                // Never restart SharedAccess before Try 3 because restarting SharedAccess destroys the running Hotspot adapter!
+                if (attempt == 3)
                 {
-                    // Re-register hnetcfg.dll only on final fallback and wait for RPC/HomeNet to settle
-                    await RunCommandAsync("regsvr32.exe", "/s hnetcfg.dll", ct);
                     RestartWindowsService("SharedAccess");
-                    await Task.Delay(1500, ct);
+                    await Task.Delay(900, ct);
+                    if (mode == ShareMode.Hotspot && restartHotspotAsync is not null)
+                    {
+                        var restarted = await restartHotspotAsync();
+                        currentPrivateName = restarted.Name;
+                        currentPrivateId = restarted.Id;
+                    }
                 }
 
                 bool reverseOrder = attempt >= 2;
-                bool skipGlobalDisable = attempt == 1;
+                bool skipGlobalDisable = attempt <= 2;
 
                 await RunOnStaThreadAsync(() =>
                 {
                     EnableIcsSharingCore(
                         publicAdapterName,
                         publicAdapterId,
-                        privateAdapterName,
-                        privateAdapterId,
+                        currentPrivateName,
+                        currentPrivateId,
                         skipGlobalDisable,
                         reverseOrder);
                 });
-                return;
+                return (currentPrivateName, null);
             }
             catch (Exception ex)
             {
                 var realEx = UnwrapException(ex);
-                var msg = FormatComError(realEx);
+                var msg = realEx is InvalidOperationException && realEx.Message.StartsWith('[')
+                    ? realEx.Message
+                    : FormatComError(realEx);
                 attemptErrors.Add($"Try{attempt}: {msg}");
                 if (attempt < 3)
                 {
-                    await Task.Delay(700, ct);
+                    await Task.Delay(600, ct);
                 }
+            }
+        }
+
+        // In Hotspot mode, Windows 11 Mobile Hotspot (icssvc) already runs its own DHCP + NAT over the default route.
+        // If legacy HNetCfg.HNetShare rejects the VPN adapter with 0x80040201, enable IPv4 forwarding directly instead of tearing down a working Hotspot!
+        if (mode == ShareMode.Hotspot)
+        {
+            try
+            {
+                await RunCommandAsync("netsh.exe", $"interface ipv4 set interface \"{publicAdapterName}\" forwarding=enabled", ct);
+                await RunCommandAsync("netsh.exe", $"interface ipv4 set interface \"{currentPrivateName}\" forwarding=enabled", ct);
+                return (currentPrivateName, "IPv4 Forwarding + WinRT Hotspot NAT");
+            }
+            catch
+            {
+                // Fall through to report exact ICS error below
             }
         }
 
         var detail = string.Join(" | ", attemptErrors.Distinct(StringComparer.Ordinal));
         var hint = detail.Contains("0x80040201", StringComparison.OrdinalIgnoreCase)
-            ? " (Windows ICS needs one-time init: open ncpa.cpl -> VPN Properties -> Sharing -> enable & OK once, or restart Windows.)"
+            ? " (Windows ICS needs one-time init: open ncpa.cpl -> VPN Properties -> Sharing -> enable & OK once.)"
             : "";
 
-        throw new InvalidOperationException($"[ICS] Failed to bridge '{publicAdapterName}' -> '{privateAdapterName}': {detail}{hint}");
+        throw new InvalidOperationException($"[ICS] Failed to bridge '{publicAdapterName}' -> '{currentPrivateName}': {detail}{hint}");
     }
 
     private static Exception UnwrapException(Exception ex)

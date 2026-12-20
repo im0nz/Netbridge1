@@ -418,7 +418,7 @@ public sealed partial class MainViewModel : ObservableObject
 
         try
         {
-            await _sharingService.StartSharingAsync(
+            var fallbackNote = await _sharingService.StartSharingAsync(
                 SelectedSource,
                 ShareMode,
                 HotspotBand,
@@ -432,9 +432,10 @@ public sealed partial class MainViewModel : ObservableObject
                 Ipv6LeakGuardEnabled);
 
             SharingState = SharingState.Active;
+            var modeSuffix = string.IsNullOrWhiteSpace(fallbackNote) ? "" : $" [{fallbackNote}]";
             StatusBannerText = ShareMode == ShareMode.Hotspot
-                ? $"Sharing {SelectedSource.FriendlyName} via Wi-Fi '{HotspotSsid}'"
-                : $"Sharing {SelectedSource.FriendlyName} via LAN ({SelectedEthernetAdapter!.Name})";
+                ? $"Sharing {SelectedSource.FriendlyName} via Wi-Fi '{HotspotSsid}'{modeSuffix}"
+                : $"Sharing {SelectedSource.FriendlyName} via LAN ({SelectedEthernetAdapter!.Name}){modeSuffix}";
 
             StartBackgroundMonitor(SelectedSource);
         }

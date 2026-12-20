@@ -33,6 +33,16 @@
             <conv:NullToVisibilityConverter x:Key="NullToVis" />
             <conv:NullToVisibilityConverter x:Key="InverseNullToVis" Invert="True" />
             <conv:HexToBrushConverter x:Key="HexToBrush" />
+
+            <!-- Global Crisp & Sharp Text Rendering Defaults (FA & EN on Dark UI) -->
+            <Style TargetType="{x:Type TextBlock}">
+                <Setter Property="UseLayoutRounding" Value="True" />
+                <Setter Property="SnapsToDevicePixels" Value="True" />
+                <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+                <Setter Property="TextOptions.TextRenderingMode" Value="ClearType" />
+                <Setter Property="TextOptions.TextHintingMode" Value="Fixed" />
+                <Setter Property="RenderOptions.ClearTypeHint" Value="Enabled" />
+            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version tag (e.g. v1.0.5)'
+        description: 'Release version tag (e.g. v1.0.6)'
         required: false
-        default: 'v1.0.5'
+        default: 'v1.0.6'
 
 permissions:
   contents: write
@@ -41,7 +41,7 @@ jobs:
           $projFile = Join-Path $projDir "NetBridge.csproj"
           [xml]$csproj = Get-Content $projFile
           $csprojVer = ($csproj.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1)
-          if (-not $csprojVer) { $csprojVer = "1.0.5" }
+          if (-not $csprojVer) { $csprojVer = "1.0.6" }
 
           $rawInput = "${{ inputs.version }}"
           $tagRef = "${{ github.ref_name }}"
@@ -81,7 +81,22 @@ jobs:
           $tunExe = Get-ChildItem "$env:TEMP\tun_extract" -Filter "*.exe" -Recurse | Select-Object -First 1
           Copy-Item $tunExe.FullName (Join-Path $nativeDir "tun2socks.exe") -Force
 
-          # 3. Free open-source Dastkhat Persian/Latin UI font (non-fatal if upstream changes)
+          # 3. Free open-source Vazirmatn (crisp hinted Persian/Latin UI font) + Dastkhat fallback
+          try {
+            $vazirRelease = Invoke-RestMethod -Uri "https://api.github.com/repos/rastikerdar/vazirmatn/releases/latest"
+            $vazirAsset = $vazirRelease.assets | Where-Object { $_.name -like "vazirmatn-*.zip" } | Select-Object -First 1
+            if ($vazirAsset) {
+              $vazirZip = "$env:TEMP\vazirmatn.zip"
+              Invoke-WebRequest -Uri $vazirAsset.browser_download_url -OutFile $vazirZip
+              Expand-Archive -Path $vazirZip -DestinationPath "$env:TEMP\vazirmatn_extract" -Force
+              Get-ChildItem "$env:TEMP\vazirmatn_extract" -Filter "*.ttf" -Recurse |
+                Where-Object { $_.FullName -match "fonts[\\/]ttf[\\/]" -and $_.Name -match "Vazirmatn-(Regular|Medium|SemiBold|Bold)\.ttf$" } |
+                ForEach-Object { Copy-Item $_.FullName $fontsDir -Force }
+            }
+          } catch {
+            Write-Warning "Skipping Vazirmatn TTF embed: $_"
+          }
+
           try {
             $fontZip = "$env:TEMP\dastkhat.zip"
             Invoke-WebRequest -Uri "https://github.com/dastyar-io/dastkhat-font/archive/refs/heads/main.zip" -OutFile $fontZip

@@ -16,9 +16,10 @@
                  SnapsToDevicePixels="True"
                  TextOptions.TextFormattingMode="Display"
                  TextOptions.TextRenderingMode="ClearType"
+                 TextOptions.TextHintingMode="Fixed"
                  RenderOptions.ClearTypeHint="Enabled"
                  FlowDirection="{Binding Loc.CurrentFlowDirection}"
-                 FontFamily="pack://application:,,,/Assets/Fonts/#Dastkhat, Dastkhat, Vazirmatn, Segoe UI, Tahoma"
+                 FontFamily="pack://application:,,,/Assets/Fonts/#Vazirmatn, Vazirmatn, pack://application:,,,/Assets/Fonts/#Dastkhat, Segoe UI, Tahoma"
                  Background="{StaticResource ObsidianBgBrush}">
 
     <Grid UseLayoutRounding="True" SnapsToDevicePixels="True">
@@ -59,10 +60,10 @@
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock Text="NetBridge" FontSize="18" FontWeight="Bold" Foreground="#F0F6FC" FlowDirection="LeftToRight" />
                             <Border Background="#161B22" BorderBrush="#30363D" BorderThickness="1" CornerRadius="6" Padding="8,2" Margin="8,0,8,0" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding Loc[AppSubtitle]}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource NeonGreenBrush}" />
+                                <TextBlock Text="{Binding Loc[AppSubtitle]}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource NeonGreenBrush}" />
                             </Border>
                         </StackPanel>
-                        <TextBlock Text="{Binding AppVersionLabel}" FontSize="11.5" Foreground="{StaticResource MutedTextBrush}" FlowDirection="LeftToRight" Margin="0,2,0,0" />
+                        <TextBlock Text="{Binding AppVersionLabel}" FontSize="12" Foreground="{StaticResource MutedTextBrush}" FlowDirection="LeftToRight" Margin="0,2,0,0" />
                     </StackPanel>
                 </StackPanel>
 
@@ -165,7 +166,7 @@
                                     CornerRadius="5"
                                     Padding="6,1"
                                     Margin="6,0,0,0">
-                                <TextBlock Text="{Binding UpdateBadgeText}" FontSize="10.5" FontWeight="Bold" Foreground="#0D1117" />
+                                <TextBlock Text="{Binding UpdateBadgeText}" FontSize="11" FontWeight="Bold" Foreground="#0D1117" />
                             </Border>
                         </StackPanel>
                     </ui:Button>
@@ -193,7 +194,7 @@
                         Padding="14,10"
                         Margin="0,0,0,14">
                     <TextBlock Text="{Binding Loc[SimpleBannerHint]}"
-                               FontSize="12.5"
+                               FontSize="13"
                                Foreground="#F0F6FC"
                                TextWrapping="Wrap" />
                 </Border>
@@ -290,8 +291,8 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding Loc[SourceTitle]}" FontSize="15.5" FontWeight="SemiBold" Foreground="#F0F6FC" TextWrapping="Wrap" />
-                                    <TextBlock Text="{Binding Loc[SourceSubtitle]}" FontSize="11.5" Foreground="{StaticResource MutedTextBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Loc[SourceTitle]}" FontSize="16" FontWeight="SemiBold" Foreground="#F0F6FC" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Loc[SourceSubtitle]}" FontSize="12" Foreground="{StaticResource MutedTextBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ui:Button Grid.Column="2"
                                            VerticalAlignment="Top"
@@ -388,7 +389,7 @@
                                                                 BorderThickness="1"
                                                                 CornerRadius="5"
                                                                 Padding="7,2">
-                                                            <TextBlock Text="{Binding VerificationDetail}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource NeonGreenBrush}" FlowDirection="LeftToRight" />
+                                                            <TextBlock Text="{Binding VerificationDetail}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource NeonGreenBrush}" FlowDirection="LeftToRight" />
                                                         </Border>
                                                         <Border Visibility="{Binding IsVerified, Converter={StaticResource InverseBoolToVis}}"
                                                                 Background="#2C1618"
@@ -396,7 +397,7 @@
                                                                 BorderThickness="1"
                                                                 CornerRadius="5"
                                                                 Padding="7,2">
-                                                            <TextBlock Text="{Binding VerificationDetail}" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource DangerRedBrush}" FlowDirection="LeftToRight" />
+                                                            <TextBlock Text="{Binding VerificationDetail}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource DangerRedBrush}" FlowDirection="LeftToRight" />
                                                         </Border>
                                                     </Grid>
                                                 </Grid>
@@ -461,8 +462,8 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding DestCardTitle}" FontSize="15.5" FontWeight="SemiBold" Foreground="#F0F6FC" TextWrapping="Wrap" />
-                                    <TextBlock Text="{Binding Loc[DestSubtitle]}" FontSize="11.5" Foreground="{StaticResource MutedTextBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding DestCardTitle}" FontSize="16" FontWeight="SemiBold" Foreground="#F0F6FC" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Loc[DestSubtitle]}" FontSize="12" Foreground="{StaticResource MutedTextBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
 
                                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
@@ -524,7 +525,7 @@
                                     <ui:TextBox Text="{Binding HotspotSsid, UpdateSourceTrigger=PropertyChanged}"
                                                 IsEnabled="{Binding CanEditConfig}"
                                                 FlowDirection="LeftToRight"
-                                                FontSize="12.5"
+                                                FontSize="13"
                                                 PlaceholderText="NetBridge_5G"
                                                 Margin="0,0,0,10" />
 
@@ -532,7 +533,7 @@
                                     <ui:TextBox Text="{Binding HotspotPassword, UpdateSourceTrigger=PropertyChanged}"
                                                 IsEnabled="{Binding CanEditConfig}"
                                                 FlowDirection="LeftToRight"
-                                                FontSize="12.5"
+                                                FontSize="13"
                                                 PlaceholderText="Password..."
                                                 Margin="0,0,0,10" />
 
@@ -575,12 +576,12 @@
                                         <DataTemplate>
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="0,0,8,0" />
-                                                <TextBlock Text="{Binding OperationalStatusText}" Foreground="#8B949E" FontSize="11.5" />
+                                                <TextBlock Text="{Binding OperationalStatusText}" Foreground="#8B949E" FontSize="12" />
                                             </StackPanel>
                                         </DataTemplate>
                                     </ComboBox.ItemTemplate>
                                 </ComboBox>
-                                <TextBlock Text="{Binding Loc[LanHint]}" FontSize="11.5" Foreground="{StaticResource MutedTextBrush}" Margin="0,6,0,0" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding Loc[LanHint]}" FontSize="12" Foreground="{StaticResource MutedTextBrush}" Margin="0,6,0,0" TextWrapping="Wrap" />
                             </StackPanel>
 
                             <!-- Smart DNS Selector (Advanced Mode Only) -->
@@ -594,7 +595,7 @@
                                         <DataTemplate>
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="0,0,8,0" />
-                                                <TextBlock Text="{Binding PrimaryDns}" Foreground="{DynamicResource NeonGreenBrush}" FontSize="11.5" FlowDirection="LeftToRight" />
+                                                <TextBlock Text="{Binding PrimaryDns}" Foreground="{DynamicResource NeonGreenBrush}" FontSize="12" FlowDirection="LeftToRight" />
                                             </StackPanel>
                                         </DataTemplate>
                                     </ComboBox.ItemTemplate>
@@ -620,7 +621,7 @@
                         <ui:Button Command="{Binding ToggleSharingCommand}"
                                    HorizontalAlignment="Stretch"
                                    Height="56"
-                                   FontSize="15.5"
+                                   FontSize="16"
                                    FontWeight="Bold"
                                    Content="{Binding PrimaryButtonText}"
                                    CornerRadius="10">
@@ -666,7 +667,7 @@
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0"
                                            Text="{Binding StatusBannerText}"
-                                           FontSize="12.5"
+                                           FontSize="13"
                                            TextWrapping="Wrap"
                                            FlowDirection="LeftToRight"
                                            VerticalAlignment="Center">
@@ -688,7 +689,7 @@
                                            Command="{Binding CopyStatusCommand}"
                                            Content="{Binding Loc[CopyError]}"
                                            Appearance="Secondary"
-                                           FontSize="11.5"
+                                           FontSize="12"
                                            Padding="10,4"
                                            Margin="10,0,0,0"
                                            VerticalAlignment="Center" />
@@ -716,12 +717,12 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="{Binding Loc[ConnectedDevices]}" FontSize="14.5" FontWeight="SemiBold" Foreground="#F0F6FC" />
+                            <TextBlock Grid.Column="0" Text="{Binding Loc[ConnectedDevices]}" FontSize="15" FontWeight="SemiBold" Foreground="#F0F6FC" />
                             <StackPanel Grid.Column="1" Orientation="Horizontal" FlowDirection="LeftToRight" VerticalAlignment="Center">
-                                <TextBlock Text="↓ " Foreground="{DynamicResource NeonGreenBrush}" FontWeight="Bold" FontSize="12.5" />
-                                <TextBlock Text="{Binding DownloadMbps, StringFormat={}{0:F2} Mbps}" Foreground="#E6EDF3" FontSize="12.5" Margin="0,0,14,0" />
-                                <TextBlock Text="↑ " Foreground="#58A6FF" FontWeight="Bold" FontSize="12.5" />
-                                <TextBlock Text="{Binding UploadMbps, StringFormat={}{0:F2} Mbps}" Foreground="#E6EDF3" FontSize="12.5" />
+                                <TextBlock Text="↓ " Foreground="{DynamicResource NeonGreenBrush}" FontWeight="Bold" FontSize="13" />
+                                <TextBlock Text="{Binding DownloadMbps, StringFormat={}{0:F2} Mbps}" Foreground="#E6EDF3" FontSize="13" Margin="0,0,14,0" />
+                                <TextBlock Text="↑ " Foreground="#58A6FF" FontWeight="Bold" FontSize="13" />
+                                <TextBlock Text="{Binding UploadMbps, StringFormat={}{0:F2} Mbps}" Foreground="#E6EDF3" FontSize="13" />
                             </StackPanel>
                         </Grid>
 
@@ -759,7 +760,7 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock Grid.Column="0"
                            Text="{Binding Loc[FooterTech]}"
-                           FontSize="11.5"
+                           FontSize="12"
                            Foreground="{StaticResource MutedTextBrush}"
                            VerticalAlignment="Center"
                            TextTrimming="CharacterEllipsis" />
@@ -768,7 +769,7 @@
                            Command="{Binding OpenAuthorWebsiteCommand}"
                            Content="{Binding Loc[FooterBrand]}"
                            Foreground="{DynamicResource NeonGreenBrush}"
-                           FontSize="11.5"
+                           FontSize="12"
                            Padding="4,2" />
             </Grid>
         </Border>
