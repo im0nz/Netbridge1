@@ -101,7 +101,11 @@ public sealed class HotspotAndIcsService
         }
     ];
 
-    public sealed record StartSharingResult(string? ActualSsid, string? ActualPassword, string? FallbackNote);
+    public sealed record StartSharingResult(
+        string? ActualSsid,
+        string? ActualPassword,
+        string? HotspotConfigNote,
+        string? FallbackNote);
 
     public static (string? Ssid, string? Passphrase) TryReadCurrentHotspotConfig()
     {
@@ -148,6 +152,7 @@ public sealed class HotspotAndIcsService
     {
         await StopSharingAsync();
 
+        EnsureWindowsServiceRunning("BFE");
         EnsureWindowsServiceRunning("EventSystem");
         EnsureWindowsServiceRunning("Netman");
         EnsureWindowsServiceRunning("NlaSvc");
@@ -179,10 +184,11 @@ public sealed class HotspotAndIcsService
         string? privateAdapterId;
         string? actualSsid = null;
         string? actualPassword = null;
+        string? hotspotConfigNote = null;
 
         if (mode == ShareMode.Hotspot)
         {
-            (actualSsid, actualPassword) = await StartWinRtHotspotAsync(ssid, password, hotspotBand, ct);
+            (actualSsid, actualPassword, hotspotConfigNote) = await StartWinRtHotspotAsync(ssid, password, hotspotBand, ct);
             (privateAdapterName, privateAdapterId) = await WaitForHotspotVirtualAdapterAsync(ct);
         }
         else
@@ -311,7 +317,7 @@ public sealed class HotspotAndIcsService
             // Non-fatal
         }
 
-        return new StartSharingResult(actualSsid, actualPassword, icsResult.FallbackNote);
+        return new StartSharingResult(actualSsid, actualPassword, hotspotConfigNote, icsResult.FallbackNote);
     }
 
     public async Task StopSharingAsync()
@@ -567,7 +573,7 @@ public sealed class HotspotAndIcsService
         return clients;
     }
 
-    private async Task<(string? ActualSsid, string? ActualPassword)> StartWinRtHotspotAsync(
+    private async Task<(string? ActualSsid, string? ActualPassword, string? ConfigNote)> StartWinRtHotspotAsync(
         string ssid,
         string password,
         HotspotBand band,
@@ -589,6 +595,7 @@ public sealed class HotspotAndIcsService
         }
 
         var attemptErrors = new List<string>();
+        var configErrors = new List<string>();
         var trimmedSsid = ssid.Trim();
         var wantsExplicitBand = band != HotspotBand.Auto;
         var targetBand = band switch
@@ -597,6 +604,9 @@ public sealed class HotspotAndIcsService
             HotspotBand.TwoPointFourGhz => TetheringWiFiBand.TwoPointFourGigahertz,
             _ => TetheringWiFiBand.Auto
         };
+
+        // Primary Windows Internet profile is already prioritized inside GetCandidateConnectionProfilesForHotspot()
+        // (only when it maps to a real physical Wi-Fi/Ethernet adapter, never NetBridge-TUN or VPN profiles).
 
         for (int attempt = 0; attempt < 2; attempt++)
         {
@@ -649,13 +659,14 @@ public sealed class HotspotAndIcsService
                 }
                 catch (Exception ex)
                 {
-                    attemptErrors.Add($"ReadCfg({pName}): {FormatComError(ex)}");
+                    configErrors.Add($"ReadCfg({pName}): {FormatComError(ex)}");
                 }
 
                 // If Hotspot is already running with the exact desired SSID/password/band, reuse it immediately
                 if (_tetheringManager.TetheringOperationalState == TetheringOperationalState.On && !needsChange)
                 {
-                    return ReadActualHotspotCredentials(_tetheringManager);
+                    var (s, p) = ReadActualHotspotCredentials(_tetheringManager);
+                    return (s, p, null);
                 }
 
                 // Windows 10/11 requires stopping Mobile Hotspot before changing SSID/password
@@ -705,7 +716,7 @@ public sealed class HotspotAndIcsService
                     }
                     catch (Exception ex)
                     {
-                        attemptErrors.Add($"Config1({pName}): {FormatComError(ex)}");
+                        configErrors.Add($"Config1({pName}): {FormatComError(ex)}");
                     }
 
                     // Fallback: fresh minimal object with ONLY Ssid + Passphrase (never touching Band at all!)
@@ -720,12 +731,19 @@ public sealed class HotspotAndIcsService
                             };
                             bandApplied = false;
                             await _tetheringManager.ConfigureAccessPointAsync(minimalConfig).AsTask();
+                            configured = true;
                             await Task.Delay(400, ct);
                         }
                         catch (Exception ex)
                         {
-                            attemptErrors.Add($"Config2({pName}): {FormatComError(ex)}");
+                            configErrors.Add($"Config2({pName}): {FormatComError(ex)}");
                         }
+                    }
+
+                    if (!configured)
+                    {
+                        // Keep note so the user explicitly knows why Windows kept its old SSID/password
+                        attemptErrors.Add($"Config({pName}) failed");
                     }
                 }
 
@@ -735,7 +753,9 @@ public sealed class HotspotAndIcsService
                 {
                     if (_tetheringManager.TetheringOperationalState == TetheringOperationalState.On)
                     {
-                        return ReadActualHotspotCredentials(_tetheringManager);
+                        var (s, p) = ReadActualHotspotCredentials(_tetheringManager);
+                        var note = BuildConfigMismatchNote(trimmedSsid, password, s, p, configErrors);
+                        return (s, p, note);
                     }
 
                     var result = await _tetheringManager.StartTetheringAsync().AsTask();
@@ -773,8 +793,10 @@ public sealed class HotspotAndIcsService
                     if (_tetheringManager.TetheringOperationalState == TetheringOperationalState.On
                         || result.Status == TetheringOperationStatus.Success)
                     {
-                        await Task.Delay(250, ct);
-                        return ReadActualHotspotCredentials(_tetheringManager);
+                        await Task.Delay(350, ct);
+                        var (s, p) = ReadActualHotspotCredentials(_tetheringManager);
+                        var note = BuildConfigMismatchNote(trimmedSsid, password, s, p, configErrors);
+                        return (s, p, note);
                     }
 
                     var detail = string.IsNullOrWhiteSpace(result.AdditionalErrorMessage)
@@ -795,6 +817,24 @@ public sealed class HotspotAndIcsService
 
         throw new InvalidOperationException(
             $"[Hotspot] Could not start Windows Mobile Hotspot. Make sure Wi-Fi is turned ON in Windows Settings. Details: {summary}");
+    }
+
+    private static string? BuildConfigMismatchNote(
+        string requestedSsid,
+        string requestedPass,
+        string? actualSsid,
+        string? actualPass,
+        List<string> configErrors)
+    {
+        bool mismatch = (!string.IsNullOrWhiteSpace(actualSsid) && !string.Equals(actualSsid, requestedSsid, StringComparison.Ordinal))
+            || (!string.IsNullOrWhiteSpace(actualPass) && !string.Equals(actualPass, requestedPass, StringComparison.Ordinal));
+        if (!mismatch)
+        {
+            return null;
+        }
+
+        var reason = configErrors.Count > 0 ? $" · {configErrors.Last()}" : "";
+        return $"Windows kept '{actualSsid}'{reason}";
     }
 
     private static (string? ActualSsid, string? ActualPassword) ReadActualHotspotCredentials(NetworkOperatorTetheringManager manager)
@@ -948,6 +988,38 @@ public sealed class HotspotAndIcsService
             }
         }
 
+        ConnectionProfile? internet = null;
+        try
+        {
+            internet = NetworkInformation.GetInternetConnectionProfile();
+        }
+        catch
+        {
+            // Ignore lookup errors
+        }
+
+        bool IsPrimaryInternet(ConnectionProfile p)
+        {
+            if (internet is null) return false;
+            try
+            {
+                var pId = p.NetworkAdapter?.NetworkAdapterId;
+                var iId = internet.NetworkAdapter?.NetworkAdapterId;
+                if (pId.HasValue && iId.HasValue && pId.Value == iId.Value)
+                {
+                    return true;
+                }
+            }
+            catch
+            {
+                // Fallback to name match
+            }
+            return string.Equals(p.ProfileName, internet.ProfileName, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Priority 0: Windows' primary Internet profile if it is a real physical Wi-Fi/Ethernet adapter (matches Win10 Settings UI)
+        AddUnique(allProfiles.Where(p => IsPrimaryInternet(p) && IsPhysicalUp(p) && IsTetheringEnabled(p)));
+        AddUnique(allProfiles.Where(p => IsPrimaryInternet(p) && IsPhysicalUp(p)));
         // Priority 1: Real physical Wi-Fi/Ethernet adapter that is UP, has connectivity, and supports tethering
         AddUnique(allProfiles.Where(p => IsPhysicalUp(p) && HasConnectivity(p) && IsTetheringEnabled(p)));
         // Priority 2: Real physical Wi-Fi/Ethernet adapter that is UP and supports tethering (even if VPN masks connectivity)
@@ -958,7 +1030,6 @@ public sealed class HotspotAndIcsService
         AddUnique(allProfiles.Where(p => !IsVirtualOrVpn(p) && HasConnectivity(p)));
 
         // Priority 5 (last resort only): Non-NetBridge-TUN internet/VPN profiles
-        var internet = NetworkInformation.GetInternetConnectionProfile();
         if (internet is not null
             && !(internet.ProfileName?.Contains(TunBridgeService.TunAdapterName, StringComparison.OrdinalIgnoreCase) ?? false))
         {
@@ -1076,6 +1147,7 @@ public sealed class HotspotAndIcsService
         {
             try
             {
+                EnsureWindowsServiceRunning("BFE");
                 EnsureWindowsServiceRunning("EventSystem");
                 EnsureWindowsServiceRunning("Netman");
                 EnsureWindowsServiceRunning("NlaSvc");
@@ -1086,9 +1158,17 @@ public sealed class HotspotAndIcsService
                     EnsureWindowsServiceRunning("icssvc");
                 }
 
-                // Never restart SharedAccess before Try 3 because restarting SharedAccess destroys the running Hotspot adapter!
+                // Attempt 2: Clear stale ROOT\Microsoft\HomeNet WMI flags that trigger 0x80040201 WITHOUT killing Hotspot
+                if (attempt == 2)
+                {
+                    ResetStaleHomeNetIcsFlags();
+                    await Task.Delay(500, ct);
+                }
+
+                // Attempt 3: Full clean reset — clear WMI, restart SharedAccess, then recreate Hotspot adapter
                 if (attempt == 3)
                 {
+                    ResetStaleHomeNetIcsFlags();
                     RestartWindowsService("SharedAccess");
                     await Task.Delay(900, ct);
                     if (mode == ShareMode.Hotspot && restartHotspotAsync is not null)
@@ -1099,8 +1179,8 @@ public sealed class HotspotAndIcsService
                     }
                 }
 
-                bool reverseOrder = attempt >= 2;
-                bool skipGlobalDisable = attempt <= 2;
+                bool reverseOrder = attempt == 2;
+                bool skipGlobalDisable = attempt == 1;
 
                 await RunOnStaThreadAsync(() =>
                 {
@@ -1128,28 +1208,49 @@ public sealed class HotspotAndIcsService
             }
         }
 
-        // In Hotspot mode, Windows 11 Mobile Hotspot (icssvc) already runs its own DHCP + NAT over the default route.
-        // If legacy HNetCfg.HNetShare rejects the VPN adapter with 0x80040201, enable IPv4 forwarding directly instead of tearing down a working Hotspot!
-        if (mode == ShareMode.Hotspot)
-        {
-            try
-            {
-                await RunCommandAsync("netsh.exe", $"interface ipv4 set interface \"{publicAdapterName}\" forwarding=enabled", ct);
-                await RunCommandAsync("netsh.exe", $"interface ipv4 set interface \"{currentPrivateName}\" forwarding=enabled", ct);
-                return (currentPrivateName, "IPv4 Forwarding + WinRT Hotspot NAT");
-            }
-            catch
-            {
-                // Fall through to report exact ICS error below
-            }
-        }
-
+        // Never fake success with IPv4 Forwarding when ncpa.cpl has nothing actually shared!
         var detail = string.Join(" | ", attemptErrors.Distinct(StringComparer.Ordinal));
         var hint = detail.Contains("0x80040201", StringComparison.OrdinalIgnoreCase)
-            ? " (Windows ICS needs one-time init: open ncpa.cpl -> VPN Properties -> Sharing -> enable & OK once.)"
+            ? " | Fix: Open ncpa.cpl -> right-click your VPN/NetBridge-TUN -> Properties -> Sharing -> enable sharing to 'Local Area Connection* xx' once (or disable RRAS service if running)."
             : "";
 
-        throw new InvalidOperationException($"[ICS] Failed to bridge '{publicAdapterName}' -> '{currentPrivateName}': {detail}{hint}");
+        throw new InvalidOperationException($"[ICS] Real Windows sharing failed for '{publicAdapterName}' -> '{currentPrivateName}': {detail}{hint}");
+    }
+
+    private static void ResetStaleHomeNetIcsFlags()
+    {
+        try
+        {
+            var scope = new ManagementScope(@"\\.\ROOT\Microsoft\HomeNet");
+            scope.Connect();
+            var query = new ObjectQuery("SELECT * FROM HNet_ConnectionProperties");
+            using var searcher = new ManagementObjectSearcher(scope, query);
+            foreach (ManagementObject entry in searcher.Get())
+            {
+                using (entry)
+                {
+                    bool changed = false;
+                    if (entry["IsIcsPrivate"] is true)
+                    {
+                        entry["IsIcsPrivate"] = false;
+                        changed = true;
+                    }
+                    if (entry["IsIcsPublic"] is true)
+                    {
+                        entry["IsIcsPublic"] = false;
+                        changed = true;
+                    }
+                    if (changed)
+                    {
+                        entry.Put();
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Non-fatal WMI cleanup fallback
+        }
     }
 
     private static Exception UnwrapException(Exception ex)
@@ -1265,6 +1366,16 @@ public sealed class HotspotAndIcsService
                 InvokeIcsStep(privateConfig, "EnablePrivate", "EnableSharing", 1);
                 Thread.Sleep(350);
                 InvokeIcsStep(publicConfig, "EnablePublic", "EnableSharing", 0);
+            }
+
+            // Confirm Windows actually persisted Public + Private sharing in ncpa.cpl
+            Thread.Sleep(250);
+            bool pubActive = IsSharingConfiguredAs(publicConfig, expectedType: 0);
+            bool privActive = IsSharingConfiguredAs(privateConfig, expectedType: 1);
+            if (!pubActive || !privActive)
+            {
+                throw new InvalidOperationException(
+                    $"[Verify] Windows did not keep ICS active (Public={pubActive}, Private={privActive}).");
             }
         }
         finally

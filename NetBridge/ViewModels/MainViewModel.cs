@@ -455,7 +455,9 @@ public sealed partial class MainViewModel : ObservableObject
 
             SharingState = SharingState.Active;
             var modeSuffix = string.IsNullOrWhiteSpace(startResult.FallbackNote) ? "" : $" [{startResult.FallbackNote}]";
-            var syncNote = syncedToWindows ? " (synced with Windows)" : "";
+            var syncNote = !string.IsNullOrWhiteSpace(startResult.HotspotConfigNote)
+                ? $" ({startResult.HotspotConfigNote})"
+                : syncedToWindows ? " (synced with Windows)" : "";
             StatusBannerText = ShareMode == ShareMode.Hotspot
                 ? $"Sharing {SelectedSource.FriendlyName} via Wi-Fi '{HotspotSsid}'{syncNote}{modeSuffix}"
                 : $"Sharing {SelectedSource.FriendlyName} via LAN ({SelectedEthernetAdapter!.Name}){modeSuffix}";
