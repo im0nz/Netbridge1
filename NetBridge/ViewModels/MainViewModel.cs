@@ -260,6 +260,11 @@ public sealed partial class MainViewModel : ObservableObject
         SavedPresets.Clear();
         foreach (var p in presets) SavedPresets.Add(p);
 
+        // Pre-fill Hotspot SSID/Password with Windows' actual saved configuration so UI & QR always match
+        var (winSsid, winPass) = HotspotAndIcsService.TryReadCurrentHotspotConfig();
+        if (!string.IsNullOrWhiteSpace(winSsid)) HotspotSsid = winSsid;
+        if (!string.IsNullOrWhiteSpace(winPass)) HotspotPassword = winPass;
+
         await RefreshSourcesAsync();
         _ = CheckGitHubUpdatesSilentAsync();
         StartIdleAutoScanLoop();
@@ -418,7 +423,7 @@ public sealed partial class MainViewModel : ObservableObject
 
         try
         {
-            var fallbackNote = await _sharingService.StartSharingAsync(
+            var startResult = await _sharingService.StartSharingAsync(
                 SelectedSource,
                 ShareMode,
                 HotspotBand,
@@ -431,10 +436,28 @@ public sealed partial class MainViewModel : ObservableObject
                 ConsoleModeEnabled,
                 Ipv6LeakGuardEnabled);
 
+            bool syncedToWindows = false;
+            if (ShareMode == ShareMode.Hotspot)
+            {
+                if (!string.IsNullOrWhiteSpace(startResult.ActualSsid)
+                    && !string.Equals(HotspotSsid, startResult.ActualSsid, StringComparison.Ordinal))
+                {
+                    HotspotSsid = startResult.ActualSsid;
+                    syncedToWindows = true;
+                }
+                if (!string.IsNullOrWhiteSpace(startResult.ActualPassword)
+                    && !string.Equals(HotspotPassword, startResult.ActualPassword, StringComparison.Ordinal))
+                {
+                    HotspotPassword = startResult.ActualPassword;
+                    syncedToWindows = true;
+                }
+            }
+
             SharingState = SharingState.Active;
-            var modeSuffix = string.IsNullOrWhiteSpace(fallbackNote) ? "" : $" [{fallbackNote}]";
+            var modeSuffix = string.IsNullOrWhiteSpace(startResult.FallbackNote) ? "" : $" [{startResult.FallbackNote}]";
+            var syncNote = syncedToWindows ? " (synced with Windows)" : "";
             StatusBannerText = ShareMode == ShareMode.Hotspot
-                ? $"Sharing {SelectedSource.FriendlyName} via Wi-Fi '{HotspotSsid}'{modeSuffix}"
+                ? $"Sharing {SelectedSource.FriendlyName} via Wi-Fi '{HotspotSsid}'{syncNote}{modeSuffix}"
                 : $"Sharing {SelectedSource.FriendlyName} via LAN ({SelectedEthernetAdapter!.Name}){modeSuffix}";
 
             StartBackgroundMonitor(SelectedSource);

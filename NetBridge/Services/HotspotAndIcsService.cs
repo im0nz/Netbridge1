@@ -101,7 +101,38 @@ public sealed class HotspotAndIcsService
         }
     ];
 
-    public async Task<string?> StartSharingAsync(
+    public sealed record StartSharingResult(string? ActualSsid, string? ActualPassword, string? FallbackNote);
+
+    public static (string? Ssid, string? Passphrase) TryReadCurrentHotspotConfig()
+    {
+        try
+        {
+            foreach (var profile in GetCandidateConnectionProfilesForHotspot())
+            {
+                try
+                {
+                    var mgr = NetworkOperatorTetheringManager.CreateFromConnectionProfile(profile);
+                    var cfg = mgr.GetCurrentAccessPointConfiguration();
+                    if (!string.IsNullOrWhiteSpace(cfg.Ssid))
+                    {
+                        return (cfg.Ssid, cfg.Passphrase);
+                    }
+                }
+                catch
+                {
+                    // Try next profile
+                }
+            }
+        }
+        catch
+        {
+            // Non-fatal
+        }
+
+        return (null, null);
+    }
+
+    public async Task<StartSharingResult> StartSharingAsync(
         DetectedSource source,
         ShareMode mode,
         HotspotBand hotspotBand,
@@ -146,10 +177,12 @@ public sealed class HotspotAndIcsService
 
         string privateAdapterName;
         string? privateAdapterId;
+        string? actualSsid = null;
+        string? actualPassword = null;
 
         if (mode == ShareMode.Hotspot)
         {
-            await StartWinRtHotspotAsync(ssid, password, hotspotBand, ct);
+            (actualSsid, actualPassword) = await StartWinRtHotspotAsync(ssid, password, hotspotBand, ct);
             (privateAdapterName, privateAdapterId) = await WaitForHotspotVirtualAdapterAsync(ct);
         }
         else
@@ -278,7 +311,7 @@ public sealed class HotspotAndIcsService
             // Non-fatal
         }
 
-        return icsResult.FallbackNote;
+        return new StartSharingResult(actualSsid, actualPassword, icsResult.FallbackNote);
     }
 
     public async Task StopSharingAsync()
@@ -534,7 +567,11 @@ public sealed class HotspotAndIcsService
         return clients;
     }
 
-    private async Task StartWinRtHotspotAsync(string ssid, string password, HotspotBand band, CancellationToken ct)
+    private async Task<(string? ActualSsid, string? ActualPassword)> StartWinRtHotspotAsync(
+        string ssid,
+        string password,
+        HotspotBand band,
+        CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(ssid))
         {
@@ -553,6 +590,7 @@ public sealed class HotspotAndIcsService
 
         var attemptErrors = new List<string>();
         var trimmedSsid = ssid.Trim();
+        var wantsExplicitBand = band != HotspotBand.Auto;
         var targetBand = band switch
         {
             HotspotBand.FiveGhz => TetheringWiFiBand.FiveGigahertz,
@@ -564,7 +602,6 @@ public sealed class HotspotAndIcsService
         {
             if (attempt == 1)
             {
-                // On retry after E_FAIL (0x80004005), restart Windows Mobile Hotspot service cleanly
                 RestartWindowsService("icssvc");
                 EnsureWindowsServiceRunning("SharedAccess");
                 await Task.Delay(1200, ct);
@@ -586,17 +623,28 @@ public sealed class HotspotAndIcsService
 
                 await WaitWhileInTransitionAsync(_tetheringManager, TimeSpan.FromSeconds(8), ct);
 
-                // Inspect current AP configuration without letting a VPN-induced E_FAIL abort StartTetheringAsync
+                // Read existing AP config and keep a reference so we mutate it in place (preserves internal Win10 Band/Auth fields)
+                NetworkOperatorTetheringAccessPointConfiguration? currentCfg = null;
                 bool needsChange = true;
                 bool bandApplied = false;
-                bool canReadCurrent = false;
                 try
                 {
-                    var current = _tetheringManager.GetCurrentAccessPointConfiguration();
-                    canReadCurrent = true;
-                    bool needsBand = current.IsBandSupported(targetBand) && current.Band != targetBand;
-                    needsChange = !string.Equals(current.Ssid, trimmedSsid, StringComparison.Ordinal)
-                        || !string.Equals(current.Passphrase, password, StringComparison.Ordinal)
+                    currentCfg = _tetheringManager.GetCurrentAccessPointConfiguration();
+                    bool needsBand = false;
+                    if (wantsExplicitBand)
+                    {
+                        try
+                        {
+                            needsBand = currentCfg.IsBandSupported(targetBand) && currentCfg.Band != targetBand;
+                        }
+                        catch
+                        {
+                            needsBand = false;
+                        }
+                    }
+
+                    needsChange = !string.Equals(currentCfg.Ssid, trimmedSsid, StringComparison.Ordinal)
+                        || !string.Equals(currentCfg.Passphrase, password, StringComparison.Ordinal)
                         || needsBand;
                 }
                 catch (Exception ex)
@@ -604,58 +652,80 @@ public sealed class HotspotAndIcsService
                     attemptErrors.Add($"ReadCfg({pName}): {FormatComError(ex)}");
                 }
 
-                // If Hotspot is already running with the desired config, reuse it directly
+                // If Hotspot is already running with the exact desired SSID/password/band, reuse it immediately
                 if (_tetheringManager.TetheringOperationalState == TetheringOperationalState.On && !needsChange)
                 {
-                    return;
+                    return ReadActualHotspotCredentials(_tetheringManager);
                 }
 
-                if (_tetheringManager.TetheringOperationalState == TetheringOperationalState.On && canReadCurrent && needsChange)
+                // Windows 10/11 requires stopping Mobile Hotspot before changing SSID/password
+                if (_tetheringManager.TetheringOperationalState == TetheringOperationalState.On && needsChange)
                 {
                     try
                     {
                         await _tetheringManager.StopTetheringAsync().AsTask();
                         await WaitWhileInTransitionAsync(_tetheringManager, TimeSpan.FromSeconds(8), ct);
-                        await Task.Delay(400, ct);
+                        await Task.Delay(500, ct);
                     }
                     catch
                     {
-                        // Continue — we'll still attempt configure/start
+                        // Continue — try configuring anyway
                     }
                 }
 
-                // Try configuring SSID/password/band ONLY when needed; if Windows throws 0x80004005, fall back to starting with existing config
+                // Apply desired SSID & password (mutating existing config first, never forcing Band when Auto)
                 if (needsChange)
                 {
+                    bool configured = false;
                     try
                     {
-                        var config = new NetworkOperatorTetheringAccessPointConfiguration
+                        var configToApply = currentCfg ?? new NetworkOperatorTetheringAccessPointConfiguration();
+                        configToApply.Ssid = trimmedSsid;
+                        configToApply.Passphrase = password;
+
+                        if (wantsExplicitBand)
                         {
-                            Ssid = trimmedSsid,
-                            Passphrase = password
-                        };
-                        if (config.IsBandSupported(targetBand))
-                        {
-                            config.Band = targetBand;
-                            bandApplied = targetBand != TetheringWiFiBand.Auto;
+                            try
+                            {
+                                if (configToApply.IsBandSupported(targetBand))
+                                {
+                                    configToApply.Band = targetBand;
+                                    bandApplied = true;
+                                }
+                            }
+                            catch
+                            {
+                                bandApplied = false;
+                            }
                         }
 
-                        try
-                        {
-                            await _tetheringManager.ConfigureAccessPointAsync(config).AsTask();
-                        }
-                        catch (COMException) when (bandApplied)
-                        {
-                            config.Band = TetheringWiFiBand.Auto;
-                            bandApplied = false;
-                            await _tetheringManager.ConfigureAccessPointAsync(config).AsTask();
-                        }
-                        await Task.Delay(350, ct);
+                        await _tetheringManager.ConfigureAccessPointAsync(configToApply).AsTask();
+                        configured = true;
+                        await Task.Delay(400, ct);
                     }
                     catch (Exception ex)
                     {
-                        // Non-fatal: keep going and try StartTetheringAsync with the existing Hotspot profile
-                        attemptErrors.Add($"Config({pName}): {FormatComError(ex)}");
+                        attemptErrors.Add($"Config1({pName}): {FormatComError(ex)}");
+                    }
+
+                    // Fallback: fresh minimal object with ONLY Ssid + Passphrase (never touching Band at all!)
+                    if (!configured)
+                    {
+                        try
+                        {
+                            var minimalConfig = new NetworkOperatorTetheringAccessPointConfiguration
+                            {
+                                Ssid = trimmedSsid,
+                                Passphrase = password
+                            };
+                            bandApplied = false;
+                            await _tetheringManager.ConfigureAccessPointAsync(minimalConfig).AsTask();
+                            await Task.Delay(400, ct);
+                        }
+                        catch (Exception ex)
+                        {
+                            attemptErrors.Add($"Config2({pName}): {FormatComError(ex)}");
+                        }
                     }
                 }
 
@@ -665,7 +735,7 @@ public sealed class HotspotAndIcsService
                 {
                     if (_tetheringManager.TetheringOperationalState == TetheringOperationalState.On)
                     {
-                        return;
+                        return ReadActualHotspotCredentials(_tetheringManager);
                     }
 
                     var result = await _tetheringManager.StartTetheringAsync().AsTask();
@@ -677,8 +747,7 @@ public sealed class HotspotAndIcsService
                             var fallbackConfig = new NetworkOperatorTetheringAccessPointConfiguration
                             {
                                 Ssid = trimmedSsid,
-                                Passphrase = password,
-                                Band = TetheringWiFiBand.Auto
+                                Passphrase = password
                             };
                             await _tetheringManager.ConfigureAccessPointAsync(fallbackConfig).AsTask();
                             await Task.Delay(400, ct);
@@ -704,7 +773,8 @@ public sealed class HotspotAndIcsService
                     if (_tetheringManager.TetheringOperationalState == TetheringOperationalState.On
                         || result.Status == TetheringOperationStatus.Success)
                     {
-                        return;
+                        await Task.Delay(250, ct);
+                        return ReadActualHotspotCredentials(_tetheringManager);
                     }
 
                     var detail = string.IsNullOrWhiteSpace(result.AdditionalErrorMessage)
@@ -725,6 +795,19 @@ public sealed class HotspotAndIcsService
 
         throw new InvalidOperationException(
             $"[Hotspot] Could not start Windows Mobile Hotspot. Make sure Wi-Fi is turned ON in Windows Settings. Details: {summary}");
+    }
+
+    private static (string? ActualSsid, string? ActualPassword) ReadActualHotspotCredentials(NetworkOperatorTetheringManager manager)
+    {
+        try
+        {
+            var actual = manager.GetCurrentAccessPointConfiguration();
+            return (actual.Ssid, actual.Passphrase);
+        }
+        catch
+        {
+            return (null, null);
+        }
     }
 
     private static string FormatComError(Exception ex)
