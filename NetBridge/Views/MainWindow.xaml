@@ -684,15 +684,26 @@
                                         </Style>
                                     </TextBlock.Style>
                                 </TextBlock>
-                                <ui:Button Grid.Column="1"
-                                           Visibility="{Binding IsErrorState, Converter={StaticResource BoolToVis}}"
-                                           Command="{Binding CopyStatusCommand}"
-                                           Content="{Binding Loc[CopyError]}"
-                                           Appearance="Secondary"
-                                           FontSize="12"
-                                           Padding="10,4"
-                                           Margin="10,0,0,0"
-                                           VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="1"
+                                            Orientation="Horizontal"
+                                            VerticalAlignment="Center"
+                                            Margin="10,0,0,0"
+                                            Visibility="{Binding IsErrorState, Converter={StaticResource BoolToVis}}">
+                                    <ui:Button Visibility="{Binding IsIcsErrorState, Converter={StaticResource BoolToVis}}"
+                                               Command="{Binding OpenNcpaCommand}"
+                                               Content="{Binding Loc[OpenNcpa]}"
+                                               Appearance="Secondary"
+                                               FontSize="12"
+                                               Padding="10,4"
+                                               Margin="0,0,6,0"
+                                               VerticalAlignment="Center" />
+                                    <ui:Button Command="{Binding CopyStatusCommand}"
+                                               Content="{Binding Loc[CopyError]}"
+                                               Appearance="Secondary"
+                                               FontSize="12"
+                                               Padding="10,4"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
                             </Grid>
                         </Border>
                     </StackPanel>

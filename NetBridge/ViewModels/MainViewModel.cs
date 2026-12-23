@@ -104,6 +104,7 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsCustomDnsSelected => SelectedDnsPreset.IsCustom;
     public bool IsSharingOrBusy => SharingState is SharingState.Active or SharingState.Starting or SharingState.KillSwitchTripped or SharingState.Stopping;
     public bool IsErrorState => SharingState is SharingState.Error or SharingState.KillSwitchTripped;
+    public bool IsIcsErrorState => IsErrorState && StatusBannerText.Contains("[ICS]", StringComparison.OrdinalIgnoreCase);
     public bool CanEditConfig => SharingState is SharingState.Idle or SharingState.Error;
     public IReadOnlyList<HotspotBand> HotspotBands { get; } = [HotspotBand.Auto, HotspotBand.FiveGhz, HotspotBand.TwoPointFourGhz];
     public string AppVersionLabel => $"v{GitHubUpdaterService.CurrentVersion.ToString(3)}";
@@ -191,10 +192,16 @@ public sealed partial class MainViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(IsSharingOrBusy));
         OnPropertyChanged(nameof(IsErrorState));
+        OnPropertyChanged(nameof(IsIcsErrorState));
         OnPropertyChanged(nameof(CanEditConfig));
 
         UpdatePrimaryButtonText(value);
         _profileTrayService.UpdateTrayState(value, StatusBannerText);
+    }
+
+    partial void OnStatusBannerTextChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsIcsErrorState));
     }
 
     private void UpdatePrimaryButtonText(SharingState state)
@@ -589,6 +596,23 @@ public sealed partial class MainViewModel : ObservableObject
         catch
         {
             // Ignore clipboard contention errors
+        }
+    }
+
+    [RelayCommand]
+    private void OpenNcpa()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "ncpa.cpl",
+                UseShellExecute = true
+            });
+        }
+        catch
+        {
+            // Ignore shell launch error
         }
     }
 

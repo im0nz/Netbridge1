@@ -152,16 +152,7 @@ public sealed class HotspotAndIcsService
     {
         await StopSharingAsync();
 
-        EnsureWindowsServiceRunning("BFE");
-        EnsureWindowsServiceRunning("EventSystem");
-        EnsureWindowsServiceRunning("Netman");
-        EnsureWindowsServiceRunning("NlaSvc");
-        EnsureWindowsServiceRunning("mpssvc");
-        EnsureWindowsServiceRunning("SharedAccess");
-        if (mode == ShareMode.Hotspot)
-        {
-            EnsureWindowsServiceRunning("icssvc");
-        }
+        EnsureAllIcsDependenciesRunning(mode);
 
         string publicAdapterName;
         string? publicAdapterId;
@@ -1142,27 +1133,20 @@ public sealed class HotspotAndIcsService
         var attemptErrors = new List<string>();
         var currentPrivateName = privateAdapterName;
         var currentPrivateId = privateAdapterId;
+        string? repairNote = null;
 
-        for (int attempt = 1; attempt <= 3; attempt++)
+        for (int attempt = 1; attempt <= 5; attempt++)
         {
             try
             {
-                EnsureWindowsServiceRunning("BFE");
-                EnsureWindowsServiceRunning("EventSystem");
-                EnsureWindowsServiceRunning("Netman");
-                EnsureWindowsServiceRunning("NlaSvc");
-                EnsureWindowsServiceRunning("mpssvc");
-                EnsureWindowsServiceRunning("SharedAccess");
-                if (mode == ShareMode.Hotspot)
-                {
-                    EnsureWindowsServiceRunning("icssvc");
-                }
+                EnsureAllIcsDependenciesRunning(mode);
 
-                // Attempt 2: Clear stale ROOT\Microsoft\HomeNet WMI flags that trigger 0x80040201 WITHOUT killing Hotspot
+                // Attempt 2: Repair COM+ / hnetcfg.dll registration, stop conflicting RRAS, clear stale WMI flags (keeps Hotspot alive)
                 if (attempt == 2)
                 {
+                    repairNote = TryRepairIcsSubsystem();
                     ResetStaleHomeNetIcsFlags();
-                    await Task.Delay(500, ct);
+                    await Task.Delay(600, ct);
                 }
 
                 // Attempt 3: Full clean reset — clear WMI, restart SharedAccess, then recreate Hotspot adapter
@@ -1179,20 +1163,42 @@ public sealed class HotspotAndIcsService
                     }
                 }
 
-                bool reverseOrder = attempt == 2;
-                bool skipGlobalDisable = attempt == 1;
-
-                await RunOnStaThreadAsync(() =>
+                // Attempts 1-3: In-process STA COM call
+                if (attempt <= 3)
                 {
-                    EnableIcsSharingCore(
-                        publicAdapterName,
-                        publicAdapterId,
-                        currentPrivateName,
-                        currentPrivateId,
-                        skipGlobalDisable,
-                        reverseOrder);
-                });
-                return (currentPrivateName, null);
+                    bool reverseOrder = attempt == 2;
+                    bool skipGlobalDisable = attempt == 1;
+
+                    await RunOnStaThreadAsync(() =>
+                    {
+                        EnableIcsSharingCore(
+                            publicAdapterName,
+                            publicAdapterId,
+                            currentPrivateName,
+                            currentPrivateId,
+                            skipGlobalDisable,
+                            reverseOrder);
+                    });
+                    return (currentPrivateName, null);
+                }
+
+                // Attempt 4: Fresh native 64-bit Windows PowerShell STA process (bypasses single-file .NET 10 COM quirks)
+                // Attempt 5: Fresh native 32-bit (SysWOW64) Windows PowerShell STA process (bypasses x64 COM event subscriber mismatch)
+                bool use32Bit = attempt == 5;
+                var psExe = GetWindowsPowerShellPath(use32Bit);
+                if (psExe is null)
+                {
+                    continue;
+                }
+
+                await EnableIcsViaPowerShellAsync(
+                    psExe,
+                    publicAdapterName,
+                    publicAdapterId,
+                    currentPrivateName,
+                    currentPrivateId,
+                    ct);
+                return (currentPrivateName, use32Bit ? "ICS via x86 host" : "ICS via PowerShell host");
             }
             catch (Exception ex)
             {
@@ -1201,20 +1207,274 @@ public sealed class HotspotAndIcsService
                     ? realEx.Message
                     : FormatComError(realEx);
                 attemptErrors.Add($"Try{attempt}: {msg}");
-                if (attempt < 3)
+                if (attempt < 5)
                 {
-                    await Task.Delay(600, ct);
+                    await Task.Delay(500, ct);
                 }
             }
         }
 
-        // Never fake success with IPv4 Forwarding when ncpa.cpl has nothing actually shared!
+        // Never fake success when ncpa.cpl has nothing actually shared — report exact Windows diagnostics instead.
         var detail = string.Join(" | ", attemptErrors.Distinct(StringComparer.Ordinal));
+        var diag = CollectIcsDiagnosticSnapshot(repairNote);
         var hint = detail.Contains("0x80040201", StringComparison.OrdinalIgnoreCase)
-            ? " | Fix: Open ncpa.cpl -> right-click your VPN/NetBridge-TUN -> Properties -> Sharing -> enable sharing to 'Local Area Connection* xx' once (or disable RRAS service if running)."
+            ? " | Fix: Click 'Open ncpa.cpl' -> right-click your VPN/NetBridge-TUN -> Properties -> Sharing -> enable sharing once (this primes Windows ICS)."
             : "";
 
-        throw new InvalidOperationException($"[ICS] Real Windows sharing failed for '{publicAdapterName}' -> '{currentPrivateName}': {detail}{hint}");
+        throw new InvalidOperationException(
+            $"[ICS] Real Windows sharing failed for '{publicAdapterName}' -> '{currentPrivateName}': {detail} | Diag: {diag}{hint}");
+    }
+
+    private static void EnsureAllIcsDependenciesRunning(ShareMode mode)
+    {
+        EnsureWindowsServiceRunning("RpcSs");
+        EnsureWindowsServiceRunning("BFE");
+        EnsureWindowsServiceRunning("mpssvc");
+        EnsureWindowsServiceRunning("EventSystem");
+        EnsureWindowsServiceRunning("SENS");
+        EnsureWindowsServiceRunning("COMSysApp");
+        EnsureWindowsServiceRunning("Winmgmt");
+        EnsureWindowsServiceRunning("Dhcp");
+        EnsureWindowsServiceRunning("Netman");
+        EnsureWindowsServiceRunning("netprofm");
+        EnsureWindowsServiceRunning("NlaSvc");
+        EnsureWindowsServiceRunning("SharedAccess");
+        if (mode == ShareMode.Hotspot)
+        {
+            EnsureWindowsServiceRunning("icssvc");
+        }
+    }
+
+    private static string? TryRepairIcsSubsystem()
+    {
+        var notes = new List<string>();
+
+        // Stop RRAS (RemoteAccess) if running — it hijacks NAT and breaks ICS with 0x80040201
+        try
+        {
+            using var rras = new System.ServiceProcess.ServiceController("RemoteAccess");
+            if (rras.Status == System.ServiceProcess.ServiceControllerStatus.Running
+                || rras.Status == System.ServiceProcess.ServiceControllerStatus.StartPending)
+            {
+                rras.Stop();
+                rras.WaitForStatus(System.ServiceProcess.ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(5));
+                notes.Add("RRAS=Stopped");
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            // Service not installed — normal on Windows 10/11 client builds
+        }
+        catch (Exception ex)
+        {
+            notes.Add($"RRAS={ex.GetType().Name}");
+        }
+
+        // Re-register hnetcfg.dll so INetSharingManager / COM+ EventSystem hooks are intact
+        try
+        {
+            var regsvr = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "regsvr32.exe");
+            if (File.Exists(regsvr))
+            {
+                using var proc = Process.Start(new ProcessStartInfo
+                {
+                    FileName = regsvr,
+                    Arguments = "/s hnetcfg.dll",
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                });
+                if (proc is not null && proc.WaitForExit(5000))
+                {
+                    notes.Add($"regsvr32={proc.ExitCode}");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            notes.Add($"regsvr32={ex.GetType().Name}");
+        }
+
+        // Ensure EnableRebootPersistConnection is enabled under SharedAccess
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(
+                @"SOFTWARE\Microsoft\Windows\CurrentVersion\SharedAccess", writable: true);
+            key?.SetValue("EnableRebootPersistConnection", 1, Microsoft.Win32.RegistryValueKind.DWord);
+        }
+        catch
+        {
+            // Non-fatal
+        }
+
+        return notes.Count > 0 ? string.Join(",", notes) : null;
+    }
+
+    private static string CollectIcsDiagnosticSnapshot(string? repairNote)
+    {
+        string[] servicesToCheck =
+        [
+            "SharedAccess", "mpssvc", "BFE", "EventSystem", "SENS", "COMSysApp",
+            "Netman", "netprofm", "Winmgmt", "Dhcp", "icssvc", "RemoteAccess"
+        ];
+
+        var issues = new List<string>();
+        foreach (var svcName in servicesToCheck)
+        {
+            try
+            {
+                using var sc = new System.ServiceProcess.ServiceController(svcName);
+                var status = sc.Status;
+                if (string.Equals(svcName, "RemoteAccess", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (status == System.ServiceProcess.ServiceControllerStatus.Running)
+                    {
+                        issues.Add("RemoteAccess=Running!");
+                    }
+                }
+                else if (status != System.ServiceProcess.ServiceControllerStatus.Running)
+                {
+                    issues.Add($"{svcName}={status}");
+                }
+            }
+            catch
+            {
+                if (!string.Equals(svcName, "RemoteAccess", StringComparison.OrdinalIgnoreCase))
+                {
+                    issues.Add($"{svcName}=Missing");
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(repairNote))
+        {
+            issues.Add(repairNote);
+        }
+
+        return issues.Count > 0 ? string.Join(", ", issues) : "AllServicesRunning";
+    }
+
+    private static string? GetWindowsPowerShellPath(bool wow64x86)
+    {
+        var winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var path = wow64x86
+            ? Path.Combine(winDir, "SysWOW64", "WindowsPowerShell", "v1.0", "powershell.exe")
+            : Path.Combine(winDir, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+        return File.Exists(path) ? path : null;
+    }
+
+    private static async Task EnableIcsViaPowerShellAsync(
+        string powerShellExe,
+        string publicAdapterName,
+        string? publicAdapterId,
+        string privateAdapterName,
+        string? privateAdapterId,
+        CancellationToken ct)
+    {
+        const string script = """
+            $ErrorActionPreference = 'Stop'
+            function Match-Nic($guid, $name, $targetGuid, $targetName) {
+                if (-not [string]::IsNullOrWhiteSpace($guid) -and -not [string]::IsNullOrWhiteSpace($targetGuid)) {
+                    $a = $guid.Trim().Trim('{','}')
+                    $b = $targetGuid.Trim().Trim('{','}')
+                    if ($a.Equals($b, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+                }
+                return (-not [string]::IsNullOrWhiteSpace($name) -and $name.Trim().Equals($targetName.Trim(), [System.StringComparison]::OrdinalIgnoreCase))
+            }
+            try {
+                $m = New-Object -ComObject HNetCfg.HNetShare
+                $pubCfg = $null
+                $privCfg = $null
+                foreach ($c in $m.EnumEveryConnection) {
+                    $p = $m.NetConnectionProps.Invoke($c)
+                    if ($null -eq $pubCfg -and (Match-Nic $p.Guid $p.Name $env:NB_PUB_GUID $env:NB_PUB_NAME)) {
+                        $pubCfg = $m.INetSharingConfigurationForINetConnection.Invoke($c)
+                    } elseif ($null -eq $privCfg -and (Match-Nic $p.Guid $p.Name $env:NB_PRIV_GUID $env:NB_PRIV_NAME)) {
+                        $privCfg = $m.INetSharingConfigurationForINetConnection.Invoke($c)
+                    }
+                }
+                if ($null -eq $pubCfg) { throw "[Lookup] Source adapter not found in ICS." }
+                if ($null -eq $privCfg) { throw "[Lookup] Destination adapter not found in ICS." }
+                if ($pubCfg.SharingEnabled -and $pubCfg.SharingConnectionType -eq 0 -and $privCfg.SharingEnabled -and $privCfg.SharingConnectionType -eq 1) {
+                    exit 0
+                }
+                if ($pubCfg.SharingEnabled) { try { $pubCfg.DisableSharing() } catch {} }
+                if ($privCfg.SharingEnabled) { try { $privCfg.DisableSharing() } catch {} }
+                Start-Sleep -Milliseconds 300
+                try {
+                    $pubCfg.EnableSharing(0)
+                } catch {
+                    $ex = $_.Exception
+                    $hrVal = if ($ex.InnerException -and $ex.InnerException.HResult -ne 0) { $ex.InnerException.HResult } else { $ex.HResult }
+                    $hr = '0x{0:X8}' -f $hrVal
+                    throw "[PS:EnablePublic] $($ex.Message) ($hr)"
+                }
+                Start-Sleep -Milliseconds 350
+                try {
+                    $privCfg.EnableSharing(1)
+                } catch {
+                    $ex = $_.Exception
+                    $hrVal = if ($ex.InnerException -and $ex.InnerException.HResult -ne 0) { $ex.InnerException.HResult } else { $ex.HResult }
+                    $hr = '0x{0:X8}' -f $hrVal
+                    throw "[PS:EnablePrivate] $($ex.Message) ($hr)"
+                }
+                Start-Sleep -Milliseconds 250
+                if (-not ($pubCfg.SharingEnabled -and $pubCfg.SharingConnectionType -eq 0 -and $privCfg.SharingEnabled -and $privCfg.SharingConnectionType -eq 1)) {
+                    throw "[PS:Verify] Windows did not persist ICS Public/Private state."
+                }
+            } catch {
+                $ex = $_.Exception
+                $hrVal = if ($ex.InnerException -and $ex.InnerException.HResult -ne 0) { $ex.InnerException.HResult } else { $ex.HResult }
+                $hr = '0x{0:X8}' -f $hrVal
+                $msg = $ex.Message
+                if ($msg -notmatch '0x[0-9A-Fa-f]{8}') { $msg = "$msg ($hr)" }
+                [Console]::Error.WriteLine($msg)
+                exit 1
+            }
+            """;
+
+        var encodedCommand = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
+        var psi = new ProcessStartInfo
+        {
+            FileName = powerShellExe,
+            Arguments = $"-NoProfile -NonInteractive -STA -ExecutionPolicy Bypass -EncodedCommand {encodedCommand}",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        psi.Environment["NB_PUB_NAME"] = publicAdapterName;
+        psi.Environment["NB_PUB_GUID"] = publicAdapterId ?? "";
+        psi.Environment["NB_PRIV_NAME"] = privateAdapterName;
+        psi.Environment["NB_PRIV_GUID"] = privateAdapterId ?? "";
+
+        using var proc = Process.Start(psi)
+            ?? throw new InvalidOperationException("[PS] Failed to launch Windows PowerShell host.");
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(18));
+
+        var stdErrTask = proc.StandardError.ReadToEndAsync(timeoutCts.Token);
+        var stdOutTask = proc.StandardOutput.ReadToEndAsync(timeoutCts.Token);
+
+        try
+        {
+            await proc.WaitForExitAsync(timeoutCts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            try { proc.Kill(entireProcessTree: true); } catch { }
+            throw new InvalidOperationException("[PS] Timed out waiting for Windows ICS PowerShell host.");
+        }
+
+        var err = (await stdErrTask).Trim();
+        var stdout = (await stdOutTask).Trim();
+
+        if (proc.ExitCode != 0)
+        {
+            var reason = !string.IsNullOrWhiteSpace(err) ? err : (!string.IsNullOrWhiteSpace(stdout) ? stdout : $"ExitCode={proc.ExitCode}");
+            reason = reason.Replace("\r", " ").Replace("\n", " ").Trim();
+            throw new InvalidOperationException(reason.StartsWith('[') ? reason : $"[PS] {reason}");
+        }
     }
 
     private static void ResetStaleHomeNetIcsFlags()

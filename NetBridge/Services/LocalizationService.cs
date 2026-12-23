@@ -71,6 +71,7 @@ public sealed class LocalizationService : ObservableObject
         ["ManualProxyPlaceholder"] = ("Manual port, e.g. 10808", "پورت دستی، مثلا 10808"),
         ["AddProxy"] = ("Add", "افزودن"),
         ["CopyError"] = ("Copy Error", "کپی خطا"),
+        ["OpenNcpa"] = ("Open ncpa.cpl", "باز کردن ncpa.cpl"),
         ["Copied"] = ("Copied!", "کپی شد!"),
         ["CheckingUpdates"] = ("Checking GitHub Releases...", "در حال بررسی نسخه‌های جدید..."),
         ["UpToDate"] = ("Latest version installed", "آخرین نسخه نصب شده است"),
